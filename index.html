@@ -1,0 +1,989 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f766e">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="description" content="KittenNotebook: Impfungen, Entwurmungen, Gewicht und Dokumente – offline auf deinem Gerät.">
+<title>KittenNotebook</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<style>
+  :root {
+    --primary: #0f766e;
+    --primary-dark: #115e59;
+    --bg: #f1f5f9;
+    --card: #ffffff;
+    --text: #0f172a;
+    --muted: #64748b;
+    --border: #e2e8f0;
+    --danger: #dc2626;
+    --warn: #d97706;
+    --ok: #059669;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 16px;
+  }
+  header {
+    position: sticky; top: 0; z-index: 10;
+    background: var(--primary);
+    color: #fff;
+    padding: calc(10px + env(safe-area-inset-top)) 16px 10px;
+    display: flex; align-items: center; gap: 10px;
+    min-height: 52px;
+  }
+  header h1 { font-size: 1.15rem; margin: 0; flex: 1; font-weight: 600; }
+  .back-btn {
+    background: rgba(255,255,255,0.15); color: #fff; border: none;
+    border-radius: 8px; padding: 8px 12px; font-size: 0.9rem;
+  }
+  main { max-width: 640px; margin: 0 auto; padding: 16px 14px calc(90px + env(safe-area-inset-bottom)); }
+  nav.bottom {
+    position: fixed; bottom: 0; left: 0; right: 0; z-index: 10;
+    background: var(--card); border-top: 1px solid var(--border);
+    display: flex;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  nav.bottom button {
+    flex: 1; background: none; border: none; padding: 8px 0 6px;
+    font-size: 0.72rem; color: var(--muted); display: flex; flex-direction: column;
+    align-items: center; gap: 2px; min-height: 56px;
+  }
+  nav.bottom button .ni { font-size: 1.35rem; line-height: 1.1; }
+  nav.bottom button.active { color: var(--primary); font-weight: 600; }
+  .card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+    padding: 14px; margin-bottom: 12px;
+  }
+  .section-title { font-size: 0.82rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin: 18px 2px 8px; font-weight: 600; }
+  .btn {
+    display: inline-block; background: var(--primary); color: #fff; border: none;
+    border-radius: 10px; padding: 12px 16px; font-size: 1rem; font-weight: 600; width: 100%;
+    text-align: center;
+  }
+  .btn.secondary { background: #e0f2f1; color: var(--primary-dark); }
+  .btn.danger { background: #fee2e2; color: var(--danger); }
+  .btn.small { width: auto; padding: 8px 12px; font-size: 0.88rem; }
+  .btn + .btn { margin-top: 8px; }
+  .btnrow { display: flex; gap: 8px; margin-top: 10px; }
+  .btnrow .btn { margin-top: 0; }
+  .chip {
+    display: inline-block; border-radius: 999px; padding: 2px 10px;
+    font-size: 0.75rem; font-weight: 600; color: #fff;
+  }
+  .chip.overdue { background: var(--danger); }
+  .chip.soon { background: var(--warn); }
+  .chip.later { background: var(--muted); }
+  .chip.ok { background: var(--ok); }
+  .muted { color: var(--muted); font-size: 0.88rem; }
+  .empty {
+    text-align: center; color: var(--muted); padding: 26px 10px;
+  }
+  .empty .big { font-size: 2.2rem; }
+  .cat-row {
+    display: flex; align-items: center; gap: 12px; padding: 12px;
+    background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+    margin-bottom: 10px;
+  }
+  .avatar {
+    width: 52px; height: 52px; border-radius: 50%; flex-shrink: 0;
+    object-fit: cover; background: #ddd;
+  }
+  .avatar.initial {
+    display: flex; align-items: center; justify-content: center;
+    color: #fff; font-weight: 700; font-size: 1.3rem;
+  }
+  .cat-row .info { flex: 1; min-width: 0; }
+  .cat-row .name { font-weight: 600; }
+  .due-item { display: flex; gap: 10px; align-items: flex-start; }
+  .due-item + .due-item { border-top: 1px solid var(--border); margin-top: 10px; padding-top: 10px; }
+  .due-item .di { font-size: 1.3rem; }
+  .due-item .body { flex: 1; min-width: 0; }
+  .due-item .cat { font-weight: 600; }
+  .due-item .what { font-size: 0.9rem; margin-top: 1px; }
+  .entry-card { position: relative; }
+  .entry-card .head { display: flex; align-items: center; gap: 8px; }
+  .entry-card .titel { font-weight: 600; }
+  .entry-card .row { margin-top: 4px; }
+  .thumbs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .thumbs a { display: block; }
+  .thumbs img { width: 84px; height: 84px; object-fit: cover; border-radius: 10px; border: 1px solid var(--border); }
+  .filelink {
+    display: inline-flex; align-items: center; gap: 6px; background: var(--bg);
+    border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px;
+    color: var(--primary-dark); text-decoration: none; font-size: 0.9rem;
+  }
+  form .field { margin-bottom: 12px; }
+  form label { display: block; font-weight: 600; font-size: 0.88rem; margin-bottom: 4px; }
+  form input, form select, form textarea {
+    width: 100%; font-size: 1rem; padding: 11px 12px; border: 1px solid var(--border);
+    border-radius: 10px; background: #fff; color: var(--text); font-family: inherit;
+  }
+  form textarea { min-height: 80px; resize: vertical; }
+  .hint { font-size: 0.8rem; color: var(--muted); margin-top: 3px; }
+  .previewwrap { margin-top: 6px; }
+  .previewwrap img { width: 96px; height: 96px; object-fit: cover; border-radius: 12px; border: 1px solid var(--border); }
+  .previewlist { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+  .previewlist .pf {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 7px 10px;
+    font-size: 0.88rem;
+  }
+  .pf button { background: none; border: none; color: var(--danger); font-size: 1rem; padding: 4px; }
+  .chartwrap { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 10px; margin-bottom: 12px; }
+  .weightlist { font-size: 0.92rem; }
+  .weightlist div { display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px solid var(--border); }
+  .weightlist div:last-child { border-bottom: none; }
+  .danger-zone { margin-top: 14px; }
+  .statgrid { display: flex; gap: 10px; }
+  .statgrid .stat { flex: 1; text-align: center; }
+  .statgrid .stat .num { font-size: 1.5rem; font-weight: 700; color: var(--primary); }
+  .statgrid .stat .lbl { font-size: 0.78rem; color: var(--muted); }
+  .profilehead { display: flex; gap: 14px; align-items: center; }
+  .profilehead .avatar { width: 72px; height: 72px; }
+</style>
+</head>
+<body>
+<header>
+  <button class="back-btn" id="backBtn" style="display:none" onclick="back()">‹ Zurück</button>
+  <h1 id="topTitle">KittenNotebook</h1>
+</header>
+<main id="app"></main>
+<nav class="bottom" id="nav">
+  <button data-view="overview" class="active" onclick="nav('overview')"><span class="ni">🏠</span>Übersicht</button>
+  <button data-view="cats" onclick="nav('cats')"><span class="ni">🐈</span>Katzen</button>
+  <button data-view="backup" onclick="nav('backup')"><span class="ni">💾</span>Sicherung</button>
+</nav>
+<script>
+'use strict';
+
+const TYPES = {
+  impfung:    { label: 'Impfung',        icon: '💉', color: '#2563eb' },
+  entwurmung: { label: 'Entwurmung',     icon: '💊', color: '#d97706' },
+  tierarzt:   { label: 'Tierarztbesuch', icon: '🩺', color: '#7c3aed' },
+  gewicht:    { label: 'Gewicht',        icon: '⚖️', color: '#059669' },
+  sonstiges:  { label: 'Sonstiges',      icon: '📋', color: '#64748b' }
+};
+const DUE_TYPES = ['impfung', 'entwurmung', 'tierarzt', 'sonstiges'];
+const AVATAR_COLORS = ['#0f766e', '#7c3aed', '#d97706', '#2563eb', '#db2777', '#059669', '#dc2626'];
+
+const state = {
+  view: 'overview',
+  catId: null,
+  entryId: null,
+  entryPresetType: null,
+  returnTo: null,
+  pendingFiles: [],
+  savedFiles: [],
+  deleteFileIds: [],
+  catFoto: null,
+  catFotoRemoved: false
+};
+
+let db = null;
+const urlCache = [];
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[c]));
+}
+function uuid() {
+  return (crypto.randomUUID && crypto.randomUUID()) ||
+    'id-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10);
+}
+function todayStr() {
+  const d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+function parseDate(s) {
+  const [y, m, d] = String(s).split('-').map(Number);
+  return new Date(y, m - 1, d);
+}
+function fmtDate(s) {
+  if (!s) return '';
+  const [y, m, d] = String(s).split('-');
+  return `${d}.${m}.${y}`;
+}
+function daysUntil(s) {
+  return Math.round((parseDate(s) - parseDate(todayStr())) / 86400000);
+}
+function dueInfo(dateStr) {
+  const days = daysUntil(dateStr);
+  if (days < 0) return { cls: 'overdue', text: `fällig seit ${-days} ${-days === 1 ? 'Tag' : 'Tagen'}` };
+  if (days === 0) return { cls: 'soon', text: 'heute fällig' };
+  if (days <= 30) return { cls: 'soon', text: `in ${days} ${days === 1 ? 'Tag' : 'Tagen'} fällig` };
+  return { cls: 'later', text: `am ${fmtDate(dateStr)} fällig` };
+}
+function ageText(geburtstag) {
+  if (!geburtstag) return '';
+  const b = parseDate(geburtstag);
+  const now = new Date();
+  let months = (now.getFullYear() - b.getFullYear()) * 12 + (now.getMonth() - b.getMonth());
+  if (now.getDate() < b.getDate()) months--;
+  if (months < 0) return '';
+  const y = Math.floor(months / 12);
+  const m = months % 12;
+  if (y === 0) return `${m} ${m === 1 ? 'Monat' : 'Monate'} alt`;
+  const yPart = `${y} ${y === 1 ? 'Jahr' : 'Jahre'}`;
+  return m === 0 ? yPart + ' alt' : `${yPart}, ${m} ${m === 1 ? 'Monat' : 'Monate'} alt`;
+}
+function avatarColor(name) {
+  let h = 0;
+  for (const c of String(name)) h = (h * 31 + c.codePointAt(0)) >>> 0;
+  return AVATAR_COLORS[h % AVATAR_COLORS.length];
+}
+function blobUrl(blob) {
+  const url = URL.createObjectURL(blob);
+  urlCache.push(url);
+  return url;
+}
+function fileSizeText(bytes) {
+  if (bytes < 1024) return bytes + ' B';
+  if (bytes < 1024 * 1024) return Math.round(bytes / 1024) + ' KB';
+  return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+}
+
+function openDb() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open('kittennotebook', 1);
+    req.onupgradeneeded = () => {
+      const d = req.result;
+      if (!d.objectStoreNames.contains('cats')) d.createObjectStore('cats', { keyPath: 'id' });
+      if (!d.objectStoreNames.contains('entries')) {
+        const s = d.createObjectStore('entries', { keyPath: 'id' });
+        s.createIndex('catId', 'catId');
+      }
+      if (!d.objectStoreNames.contains('files')) {
+        const s = d.createObjectStore('files', { keyPath: 'id' });
+        s.createIndex('entryId', 'entryId');
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+function tx(store, mode, fn) {
+  return new Promise((resolve, reject) => {
+    const t = db.transaction(store, mode);
+    const req = fn(t.objectStore(store));
+    t.oncomplete = () => resolve(req ? req.result : undefined);
+    t.onerror = () => reject(t.error);
+    t.onabort = () => reject(t.error);
+  });
+}
+const dbGetAll = (store) => tx(store, 'readonly', (s) => s.getAll());
+const dbGet = (store, key) => tx(store, 'readonly', (s) => s.get(key));
+const dbPut = (store, val) => tx(store, 'readwrite', (s) => s.put(val));
+const dbDel = (store, key) => tx(store, 'readwrite', (s) => s.delete(key));
+const dbClear = (store) => tx(store, 'readwrite', (s) => s.clear());
+function dbByIndex(store, index, key) {
+  return new Promise((resolve, reject) => {
+    const t = db.transaction(store, 'readonly');
+    const req = t.objectStore(store).index(index).getAll(key);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+function setNavActive(view) {
+  document.querySelectorAll('#nav button').forEach((b) => {
+    b.classList.toggle('active', b.dataset.view === view);
+  });
+}
+function setHeader(title, showBack) {
+  document.getElementById('topTitle').textContent = title;
+  document.getElementById('backBtn').style.display = showBack ? '' : 'none';
+}
+
+function nav(view) {
+  state.view = view;
+  state.catId = null;
+  state.entryId = null;
+  state.returnTo = null;
+  render();
+}
+function back() {
+  const r = state.returnTo;
+  if (r && r.view === 'catDetail') {
+    state.view = 'catDetail';
+    state.catId = r.catId;
+    state.entryId = null;
+    state.returnTo = null;
+  } else if (r && r.view === 'entryDetail') {
+    state.view = 'entryDetail';
+    state.catId = r.catId;
+    state.entryId = r.entryId;
+    state.returnTo = null;
+  } else {
+    state.view = 'cats';
+    state.catId = null;
+    state.entryId = null;
+    state.returnTo = null;
+  }
+  render();
+}
+function openCat(id) {
+  state.view = 'catDetail';
+  state.catId = id;
+  state.entryId = null;
+  state.returnTo = null;
+  render();
+}
+function openCatForm(id) {
+  state.view = 'catForm';
+  state.catId = id || null;
+  state.catFoto = null;
+  state.catFotoRemoved = false;
+  state.returnTo = id ? { view: 'catDetail', catId: id } : null;
+  render();
+}
+function openEntryForm(catId, entryId, presetType) {
+  state.view = 'entryForm';
+  state.catId = catId || null;
+  state.entryId = entryId || null;
+  state.entryPresetType = presetType || null;
+  state.pendingFiles = [];
+  state.savedFiles = [];
+  state.deleteFileIds = [];
+  if (entryId) {
+    state.returnTo = { view: 'entryDetail', catId, entryId };
+  } else if (catId) {
+    state.returnTo = { view: 'catDetail', catId };
+  } else {
+    state.returnTo = null;
+  }
+  render();
+}
+function openEntryDetail(catId, entryId) {
+  state.view = 'entryDetail';
+  state.catId = catId;
+  state.entryId = entryId;
+  state.returnTo = { view: 'catDetail', catId };
+  render();
+}
+
+function dueSection(cats, entries) {
+  const catById = new Map(cats.map((c) => [c.id, c]));
+  const items = [];
+  for (const e of entries) {
+    if (!e.naechsteFaellig || !catById.has(e.catId)) continue;
+    items.push({ cat: catById.get(e.catId), entry: e, date: e.naechsteFaellig });
+  }
+  items.sort((a, b) => a.date.localeCompare(b.date) || a.cat.name.localeCompare(b.cat.name));
+  if (!items.length) {
+    return '<div class="empty"><div class="big">🎉</div>Keine anstehenden Termine.</div>';
+  }
+  const shown = items.slice(0, 15);
+  const overdue = items.filter((i) => daysUntil(i.date) < 0).length;
+  const soon = items.filter((i) => { const d = daysUntil(i.date); return d >= 0 && d <= 30; }).length;
+  let head = '';
+  if (overdue || soon) {
+    head = `<p class="muted" style="margin:0 0 10px">${overdue ? `<strong style="color:var(--danger)">${overdue} überfällig</strong>` : ''}${overdue && soon ? ' · ' : ''}${soon ? `<strong style="color:var(--warn)">${soon} bald fällig</strong>` : ''}</p>`;
+  }
+  const rows = shown.map((it) => {
+    const t = TYPES[it.entry.typ] || TYPES.sonstiges;
+    const info = dueInfo(it.date);
+    return `<div class="due-item" onclick="openEntryDetail('${it.cat.id}','${it.entry.id}')">
+      <span class="di">${t.icon}</span>
+      <div class="body">
+        <div class="cat">${esc(it.cat.name)}</div>
+        <div class="what">${t.label}${it.entry.titel ? ': ' + esc(it.entry.titel) : ''}</div>
+      </div>
+      <span class="chip ${info.cls}">${info.text}</span>
+    </div>`;
+  }).join('');
+  return head + `<div class="card">${rows}</div>`;
+}
+
+async function renderOverview() {
+  const [cats, entries] = await Promise.all([dbGetAll('cats'), dbGetAll('entries')]);
+  setHeader('KittenNotebook', false);
+  setNavActive('overview');
+  if (!cats.length) {
+    return `<div class="empty">
+      <div class="big">🐈</div>
+      <p>Willkommen in deinem KittenNotebook!<br>Lege deine erste Katze an, um loszulegen.</p>
+      <button class="btn" onclick="openCatForm()">Katze anlegen</button>
+    </div>`;
+  }
+  const overdue = entries.filter((e) => e.naechsteFaellig && daysUntil(e.naechsteFaellig) < 0).length;
+  return `
+    <p class="muted" style="margin:2px 2px 10px">${new Date().toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>
+    <div class="section-title">Fällige Termine</div>
+    ${overdue ? `<div class="card" style="border-color:#fecaca;background:#fef2f2"><strong style="color:var(--danger)">⏰ ${overdue} Termin${overdue === 1 ? '' : 'e'} überfällig</strong></div>` : ''}
+    ${dueSection(cats, entries)}
+  `;
+}
+
+function catRow(c, count) {
+  let avatar;
+  if (c.foto) {
+    avatar = `<img class="avatar" src="${blobUrl(c.foto)}" alt="${esc(c.name)}">`;
+  } else {
+    avatar = `<div class="avatar initial" style="background:${avatarColor(c.name)}">${esc(c.name.trim().charAt(0).toUpperCase() || '?')}</div>`;
+  }
+  const age = ageText(c.geburtstag);
+  return `<div class="cat-row" onclick="openCat('${c.id}')">
+    ${avatar}
+    <div class="info">
+      <div class="name">${esc(c.name)}</div>
+      <div class="muted">${age ? esc(age) + (count != null ? ' · ' : '') : ''}${count != null ? `${count} ${count === 1 ? 'Eintrag' : 'Einträge'}` : ''}</div>
+    </div>
+    <span class="muted">›</span>
+  </div>`;
+}
+
+async function renderCats() {
+  const [cats, entries] = await Promise.all([dbGetAll('cats'), dbGetAll('entries')]);
+  setHeader('Katzen', false);
+  setNavActive('cats');
+  if (!cats.length) {
+    return `<div class="empty">
+      <div class="big">🐈</div>
+      <p>Noch keine Katze angelegt.</p>
+      <button class="btn" onclick="openCatForm()">Katze anlegen</button>
+    </div>`;
+  }
+  cats.sort((a, b) => a.name.localeCompare(b.name));
+  const counts = new Map();
+  for (const e of entries) counts.set(e.catId, (counts.get(e.catId) || 0) + 1);
+  return cats.map((c) => catRow(c, counts.get(c.id) || 0)).join('') +
+    `<button class="btn secondary" onclick="openCatForm()">＋ Katze anlegen</button>`;
+}
+
+function weightChart(points) {
+  if (points.length < 2) return '';
+  const W = 320, H = 150, P = 30;
+  const times = points.map((p) => parseDate(p.datum).getTime());
+  const vals = points.map((p) => p.gewicht);
+  let minT = Math.min(...times), maxT = Math.max(...times);
+  if (maxT === minT) maxT = minT + 86400000;
+  let minV = Math.min(...vals), maxV = Math.max(...vals);
+  const pad = Math.max((maxV - minV) * 0.2, 0.3);
+  minV -= pad; maxV += pad;
+  const X = (t) => P + ((t - minT) / (maxT - minT)) * (W - 2 * P);
+  const Y = (v) => H - P - ((v - minV) / (maxV - minV)) * (H - 2 * P);
+  const line = points.map((p, i) => `${i === 0 ? 'M' : 'L'}${X(times[i]).toFixed(1)},${Y(vals[i]).toFixed(1)}`).join(' ');
+  const dots = points.map((p, i) =>
+    `<circle cx="${X(times[i]).toFixed(1)}" cy="${Y(vals[i]).toFixed(1)}" r="3.5" fill="#059669"/>`).join('');
+  const first = points[0], last = points[points.length - 1];
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block">
+    <line x1="${P}" y1="${H - P}" x2="${W - P}" y2="${H - P}" stroke="#e2e8f0" stroke-width="1"/>
+    <path d="${line}" fill="none" stroke="#059669" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+    ${dots}
+    <text x="${X(times[0]).toFixed(1)}" y="${(Y(first.gewicht) - 8).toFixed(1)}" text-anchor="middle" font-size="11" fill="#059669">${String(first.gewicht).replace('.', ',')} kg</text>
+    <text x="${Math.min(X(times[points.length - 1]), W - P - 12).toFixed(1)}" y="${(Y(last.gewicht) - 8).toFixed(1)}" text-anchor="middle" font-size="11" fill="#059669">${String(last.gewicht).replace('.', ',')} kg</text>
+  </svg>`;
+}
+
+async function renderCatDetail() {
+  const cat = await dbGet('cats', state.catId);
+  if (!cat) { state.view = 'cats'; return renderCats(); }
+  setHeader(cat.name, true);
+  setNavActive('cats');
+  const entries = (await dbByIndex('entries', 'catId', cat.id)).sort((a, b) => b.datum.localeCompare(a.datum));
+  let avatar;
+  if (cat.foto) {
+    avatar = `<img class="avatar" src="${blobUrl(cat.foto)}" alt="${esc(cat.name)}">`;
+  } else {
+    avatar = `<div class="avatar initial" style="background:${avatarColor(cat.name)};width:72px;height:72px">${esc(cat.name.trim().charAt(0).toUpperCase() || '?')}</div>`;
+  }
+  const weightEntries = entries.filter((e) => e.typ === 'gewicht').sort((a, b) => a.datum.localeCompare(b.datum));
+  const others = entries.filter((e) => e.typ !== 'gewicht');
+
+  const timeline = others.length ? others.map((e) => {
+    const t = TYPES[e.typ] || TYPES.sonstiges;
+    let sub = fmtDate(e.datum);
+    if (e.naechsteFaellig) {
+      const info = dueInfo(e.naechsteFaellig);
+      sub += ` · <span class="chip ${info.cls}" style="font-size:0.68rem">${info.text}</span>`;
+    }
+    return `<div class="card entry-card" onclick="openEntryDetail('${cat.id}','${e.id}')">
+      <div class="head">
+        <span style="font-size:1.25rem">${t.icon}</span>
+        <div style="flex:1;min-width:0">
+          <div class="titel">${t.label}${e.titel ? ': ' + esc(e.titel) : ''}</div>
+          <div class="muted">${sub}</div>
+        </div>
+        ${e.anzahlDateien ? `<span class="muted">📎 ${e.anzahlDateien}</span>` : ''}
+      </div>
+    </div>`;
+  }).join('') : `<div class="card empty">Noch keine Einträge.</div>`;
+
+  const gewichtHtml = `
+    <div class="section-title">Gewicht</div>
+    ${weightEntries.length ? `
+      <div class="chartwrap">${weightChart(weightEntries)}</div>
+      <div class="card weightlist">
+        ${weightEntries.slice(-6).reverse().map((e) =>
+          `<div><span>${fmtDate(e.datum)}</span><strong>${String(e.gewicht).replace('.', ',')} kg</strong></div>`).join('')}
+      </div>
+    ` : `<div class="card empty">Noch kein Gewicht eingetragen.</div>`}
+    <button class="btn secondary" onclick="openEntryForm('${cat.id}', null, 'gewicht')">⚖️ Gewicht eintragen</button>
+  `;
+
+  return `
+    <div class="card profilehead">
+      ${avatar}
+      <div>
+        <div style="font-size:1.2rem;font-weight:700">${esc(cat.name)}</div>
+        <div class="muted">${cat.geburtstag ? `geb. ${fmtDate(cat.geburtstag)} · ${esc(ageText(cat.geburtstag))}` : 'Geburtsdatum unbekannt'}</div>
+        ${cat.chip ? `<div class="muted">🐶 Chip: <strong style="color:var(--text)">${esc(cat.chip)}</strong></div>` : ''}
+      </div>
+    </div>
+    ${cat.notizen ? `<div class="card"><div class="muted" style="white-space:pre-wrap">${esc(cat.notizen)}</div></div>` : ''}
+    <div class="btnrow">
+      <button class="btn" style="margin-top:0" onclick="openEntryForm('${cat.id}')">＋ Eintrag hinzufügen</button>
+    </div>
+    <div class="section-title">Impfungen, Entwurmungen &amp; Besuche</div>
+    ${timeline}
+    ${gewichtHtml}
+    <div class="btnrow">
+      <button class="btn secondary" style="margin-top:0" onclick="openCatForm('${cat.id}')">✏️ Bearbeiten</button>
+      <button class="btn danger" style="margin-top:0" onclick="deleteCat('${cat.id}')">🗑️ Löschen</button>
+    </div>
+  `;
+}
+
+async function renderEntryDetail() {
+  const entry = await dbGet('entries', state.entryId);
+  if (!entry) { state.view = 'catDetail'; return renderCatDetail(); }
+  const cat = await dbGet('cats', entry.catId);
+  setHeader((cat ? cat.name : '') + ' · ' + (TYPES[entry.typ] || TYPES.sonstiges).label, true);
+  setNavActive('cats');
+  const t = TYPES[entry.typ] || TYPES.sonstiges;
+  const files = (await dbByIndex('files', 'entryId', entry.id)).sort((a, b) => a.name.localeCompare(b.name));
+  const previews = files.map((f) => {
+    const url = blobUrl(f.blob);
+    if (f.mime && f.mime.startsWith('image/')) {
+      return `<a href="${url}" target="_blank" rel="noopener"><img src="${url}" alt="${esc(f.name)}"></a>`;
+    }
+    return `<a class="filelink" href="${url}" target="_blank" rel="noopener">📄 ${esc(f.name)} <span class="muted">${fileSizeText(f.blob.size)}</span></a>`;
+  }).join('');
+  return `
+    <div class="card">
+      <div class="head" style="display:flex;align-items:center;gap:8px">
+        <span style="font-size:1.6rem">${t.icon}</span>
+        <div style="flex:1">
+          <div style="font-weight:700;font-size:1.1rem">${t.label}${entry.titel ? ': ' + esc(entry.titel) : ''}</div>
+          <div class="muted">${esc(cat ? cat.name : '')}</div>
+        </div>
+      </div>
+      <div class="row muted" style="margin-top:10px"><strong style="color:var(--text)">Datum:</strong> ${fmtDate(entry.datum)}</div>
+      ${entry.naechsteFaellig ? `<div class="row" style="margin-top:6px"><strong>Nächste Fälligkeit:</strong> ${fmtDate(entry.naechsteFaellig)} <span class="chip ${dueInfo(entry.naechsteFaellig).cls}">${dueInfo(entry.naechsteFaellig).text}</span></div>` : ''}
+      ${entry.notizen ? `<div class="row" style="margin-top:10px;white-space:pre-wrap">${esc(entry.notizen)}</div>` : ''}
+      ${files.length ? `<div class="thumbs">${previews}</div>` : ''}
+    </div>
+    <div class="btnrow">
+      <button class="btn" style="margin-top:0" onclick="openEntryForm('${entry.catId}','${entry.id}')">✏️ Bearbeiten</button>
+      <button class="btn danger" style="margin-top:0" onclick="deleteEntry('${entry.catId}','${entry.id}')">🗑️ Löschen</button>
+    </div>
+  `;
+}
+
+async function renderEntryForm() {
+  const cats = (await dbGetAll('cats')).sort((a, b) => a.name.localeCompare(b.name));
+  if (!cats.length) {
+    setHeader('Eintrag hinzufügen', true);
+    setNavActive('cats');
+    return `<div class="empty"><div class="big">🐈</div><p>Lege zuerst eine Katze an.</p><button class="btn" onclick="openCatForm()">Katze anlegen</button></div>`;
+  }
+  let entry = null;
+  if (state.entryId) entry = await dbGet('entries', state.entryId);
+  setHeader(entry ? 'Eintrag bearbeiten' : 'Eintrag hinzufügen', true);
+  setNavActive('cats');
+  const selCat = entry ? entry.catId : (state.catId || cats[0].id);
+  const typ = entry ? entry.typ : (state.entryPresetType || 'impfung');
+  const isWeight = typ === 'gewicht';
+  state.savedFiles = entry ? await dbByIndex('files', 'entryId', entry.id) : [];
+
+  const catOptions = cats.map((c) =>
+    `<option value="${c.id}" ${c.id === selCat ? 'selected' : ''}>${esc(c.name)}</option>`).join('');
+  const typOptions = Object.entries(TYPES).map(([key, t]) =>
+    `<option value="${key}" ${key === typ ? 'selected' : ''}>${t.icon} ${t.label}</option>`).join('');
+
+  return `
+  <form onsubmit="saveEntry(event)">
+    <div class="field">
+      <label for="f-cat">Katze</label>
+      <select id="f-cat">${catOptions}</select>
+    </div>
+    <div class="field">
+      <label for="f-typ">Art</label>
+      <select id="f-typ" onchange="onTypeChange()">${typOptions}</select>
+    </div>
+    <div class="field" id="row-titel">
+      <label for="f-titel">Bezeichnung</label>
+      <input id="f-titel" type="text" placeholder="z. B. Tollwut, Drontal plus" value="${entry ? esc(entry.titel || '') : ''}">
+    </div>
+    <div class="field">
+      <label for="f-datum">Datum</label>
+      <input id="f-datum" type="date" required value="${entry ? entry.datum : todayStr()}">
+    </div>
+    <div class="field" id="row-next">
+      <label for="f-next">Nächste Fälligkeit <span class="muted">(optional)</span></label>
+      <input id="f-next" type="date" value="${entry ? (entry.naechsteFaellig || '') : ''}">
+      <div class="hint">Die App erinnert auf der Übersicht an diesen Termin.</div>
+    </div>
+    <div class="field" id="row-gewicht" style="display:${isWeight ? '' : 'none'}">
+      <label for="f-gewicht">Gewicht (kg)</label>
+      <input id="f-gewicht" type="number" inputmode="decimal" min="0" step="0.01" placeholder="z. B. 4,2" value="${entry && entry.gewicht != null ? entry.gewicht : ''}">
+    </div>
+    <div class="field">
+      <label for="f-notizen">Notizen <span class="muted">(optional)</span></label>
+      <textarea id="f-notizen" placeholder="z. B. vom Tierarzt empfohlen, gut vertragen">${entry ? esc(entry.notizen || '') : ''}</textarea>
+    </div>
+    <div class="field">
+      <label for="f-files">Fotos / Dokumente (z. B. Impfpass)</label>
+      <input id="f-files" type="file" accept="image/*,application/pdf,.pdf" multiple onchange="onFilesChange(this)">
+      <div class="hint">Bilder und PDFs, mehrere gleichzeitig möglich.</div>
+      <div class="previewlist" id="file-preview"></div>
+    </div>
+    <button class="btn" type="submit">Speichern</button>
+  </form>`;
+}
+
+function onTypeChange() {
+  const el = document.getElementById('f-typ');
+  if (!el) return;
+  const isWeight = el.value === 'gewicht';
+  document.getElementById('row-next').style.display = isWeight ? 'none' : '';
+  document.getElementById('row-gewicht').style.display = isWeight ? '' : 'none';
+  document.getElementById('row-titel').style.display = isWeight ? 'none' : '';
+}
+
+function renderFilePreview() {
+  const box = document.getElementById('file-preview');
+  if (!box) return;
+  const parts = [];
+  for (const f of state.savedFiles) {
+    if (state.deleteFileIds.includes(f.id)) continue;
+    parts.push(`<div class="pf"><span>📎 ${esc(f.name)}</span><button type="button" onclick="removeSavedFile('${f.id}')" aria-label="Datei entfernen">✕</button></div>`);
+  }
+  state.pendingFiles.forEach((f, i) => {
+    parts.push(`<div class="pf"><span>🆕 ${esc(f.name)}</span><button type="button" onclick="removePendingFile(${i})" aria-label="Datei entfernen">✕</button></div>`);
+  });
+  box.innerHTML = parts.join('');
+}
+function onFilesChange(input) {
+  for (const f of input.files) state.pendingFiles.push(f);
+  input.value = '';
+  renderFilePreview();
+}
+function removePendingFile(i) {
+  state.pendingFiles.splice(i, 1);
+  renderFilePreview();
+}
+function removeSavedFile(id) {
+  state.deleteFileIds.push(id);
+  renderFilePreview();
+}
+
+async function saveEntry(event) {
+  event.preventDefault();
+  const catId = document.getElementById('f-cat').value;
+  const typ = document.getElementById('f-typ').value;
+  const datum = document.getElementById('f-datum').value;
+  if (!catId || !datum) { alert('Bitte Katze und Datum angeben.'); return; }
+  let gewicht = null;
+  if (typ === 'gewicht') {
+    const raw = String(document.getElementById('f-gewicht').value || '').trim().replace(',', '.');
+    gewicht = parseFloat(raw);
+    if (!isFinite(gewicht) || gewicht <= 0) { alert('Bitte ein gültiges Gewicht in kg angeben.'); return; }
+    gewicht = Math.round(gewicht * 100) / 100;
+  }
+  const entry = {
+    id: state.entryId || uuid(),
+    catId,
+    typ,
+    titel: (document.getElementById('f-titel').value || '').trim(),
+    datum,
+    naechsteFaellig: typ === 'gewicht' ? null : (document.getElementById('f-next').value || null),
+    notizen: (document.getElementById('f-notizen').value || '').trim(),
+    createdAt: new Date().toISOString()
+  };
+  if (typ === 'gewicht') entry.gewicht = gewicht;
+  if (state.entryId) {
+    const old = await dbGet('entries', state.entryId);
+    if (old) entry.createdAt = old.createdAt;
+  }
+  const priorFiles = state.entryId
+    ? ((await dbGet('entries', state.entryId))?.anzahlDateien || 0)
+    : 0;
+  entry.anzahlDateien = Math.max(0, priorFiles - state.deleteFileIds.length + state.pendingFiles.length);
+  await dbPut('entries', entry);
+  for (const f of state.pendingFiles) {
+    await dbPut('files', { id: uuid(), entryId: entry.id, name: f.name, mime: f.type || 'application/octet-stream', blob: f, createdAt: entry.createdAt });
+  }
+  for (const id of state.deleteFileIds) await dbDel('files', id);
+  state.pendingFiles = [];
+  state.deleteFileIds = [];
+  const catExists = await dbGet('cats', catId);
+  if (catExists) { openEntryDetail(catId, entry.id); } else { openCat(catId); }
+}
+
+async function deleteEntry(catId, entryId) {
+  if (!confirm('Diesen Eintrag wirklich löschen?')) return;
+  const files = await dbByIndex('files', 'entryId', entryId);
+  for (const f of files) await dbDel('files', f.id);
+  await dbDel('entries', entryId);
+  openCat(catId);
+}
+
+async function renderCatForm() {
+  let cat = null;
+  if (state.catId) cat = await dbGet('cats', state.catId);
+  setHeader(cat ? 'Katze bearbeiten' : 'Katze anlegen', true);
+  setNavActive('cats');
+  state.catFoto = null;
+  state.catFotoRemoved = false;
+  const hasFoto = !!cat?.foto;
+  return `
+  <form onsubmit="saveCat(event)">
+    <div class="field">
+      <label for="c-name">Name</label>
+      <input id="c-name" type="text" required placeholder="z. B. Mimi" value="${cat ? esc(cat.name) : ''}">
+    </div>
+    <div class="field">
+      <label for="c-geburtstag">Geburtsdatum <span class="muted">(optional)</span></label>
+      <input id="c-geburtstag" type="date" value="${cat ? (cat.geburtstag || '') : ''}">
+    </div>
+    <div class="field">
+      <label for="c-chip">Chip-Nummer <span class="muted">(optional)</span></label>
+      <input id="c-chip" type="text" inputmode="numeric" autocomplete="off" placeholder="z. B. 276098106564730" value="${cat ? esc(cat.chip || '') : ''}">
+    </div>
+    <div class="field">
+      <label for="c-foto">Foto <span class="muted">(optional)</span></label>
+      <input id="c-foto" type="file" accept="image/*" onchange="onCatFotoChange(this)">
+      <div class="previewwrap" id="cat-foto-preview" style="${hasFoto ? '' : 'display:none'}"></div>
+      <button type="button" class="btn small danger" id="cat-foto-remove" style="display:${hasFoto ? '' : 'none'};margin-top:8px" onclick="clearCatFoto()">Foto entfernen</button>
+    </div>
+    <div class="field">
+      <label for="c-notizen">Notizen <span class="muted">(optional)</span></label>
+      <textarea id="c-notizen" placeholder="z. B. Rasse, Chip-Nummer, Allergien">${cat ? esc(cat.notizen || '') : ''}</textarea>
+    </div>
+    <button class="btn" type="submit">Speichern</button>
+  </form>`;
+}
+
+function showCatFotoPreview(fromSaved) {
+  const box = document.getElementById('cat-foto-preview');
+  if (!box) return;
+  box.style.display = '';
+  box.innerHTML = '';
+  const src = state.catFoto ? blobUrl(state.catFoto) : null;
+  if (src) {
+    box.innerHTML = `<img src="${src}" alt="Vorschau">`;
+    return;
+  }
+  dbGet('cats', state.catId).then((c) => {
+    if (c && c.foto && !state.catFotoRemoved) box.innerHTML = `<img src="${blobUrl(c.foto)}" alt="Vorschau">`;
+    else { box.style.display = 'none'; box.innerHTML = ''; }
+  });
+}
+function onCatFotoChange(input) {
+  const f = input.files && input.files[0];
+  if (!f) return;
+  state.catFoto = f;
+  state.catFotoRemoved = false;
+  document.getElementById('cat-foto-remove').style.display = '';
+  showCatFotoPreview(true);
+}
+function clearCatFoto() {
+  state.catFoto = null;
+  state.catFotoRemoved = true;
+  document.getElementById('c-foto').value = '';
+  document.getElementById('cat-foto-remove').style.display = 'none';
+  showCatFotoPreview(false);
+}
+
+async function saveCat(event) {
+  event.preventDefault();
+  const name = (document.getElementById('c-name').value || '').trim();
+  if (!name) { alert('Bitte einen Namen angeben.'); return; }
+  const cat = {
+    id: state.catId || uuid(),
+    name,
+    geburtstag: document.getElementById('c-geburtstag').value || null,
+    chip: (document.getElementById('c-chip').value || '').trim(),
+    notizen: (document.getElementById('c-notizen').value || '').trim(),
+    createdAt: new Date().toISOString()
+  };
+  if (state.catId) {
+    const old = await dbGet('cats', state.catId);
+    if (old) {
+      cat.createdAt = old.createdAt;
+      cat.foto = state.catFotoRemoved ? null : (state.catFoto || old.foto || null);
+    }
+  }
+  if (state.catFoto) cat.foto = state.catFoto;
+  await dbPut('cats', cat);
+  openCat(cat.id);
+}
+
+async function deleteCat(catId) {
+  const cat = await dbGet('cats', catId);
+  if (!cat) return;
+  if (!confirm(`"${cat.name}" mit allen Einträgen wirklich löschen?`)) return;
+  const entries = await dbByIndex('entries', 'catId', catId);
+  for (const e of entries) {
+    const files = await dbByIndex('files', 'entryId', e.id);
+    for (const f of files) await dbDel('files', f.id);
+    await dbDel('entries', e.id);
+  }
+  await dbDel('cats', catId);
+  nav('cats');
+}
+
+async function renderBackup() {
+  setHeader('Sicherung', false);
+  setNavActive('backup');
+  const [cats, entries, files] = await Promise.all([
+    dbGetAll('cats'), dbGetAll('entries'), dbGetAll('files')
+  ]);
+  let storage = '';
+  if (navigator.storage && navigator.storage.estimate) {
+    try {
+      const est = await navigator.storage.estimate();
+      storage = `<p class="muted" style="margin:8px 0 0">Belegter Speicher: ca. ${fileSizeText(est.usage || 0)}</p>`;
+    } catch (e) { /* nicht verfügbar */ }
+  }
+  return `
+    <div class="card">
+      <div class="statgrid">
+        <div class="stat"><div class="num">${cats.length}</div><div class="lbl">Katzen</div></div>
+        <div class="stat"><div class="num">${entries.length}</div><div class="lbl">Einträge</div></div>
+        <div class="stat"><div class="num">${files.length}</div><div class="lbl">Dateien</div></div>
+      </div>
+      ${storage}
+    </div>
+    <div class="card">
+      <strong>Alle Daten exportieren</strong>
+      <p class="muted">Erstellt eine JSON-Datei mit allen Katzen, Einträgen und Dokumenten. Speichere sie sicher ab (z. B. in Google Drive) – die App speichert nur auf diesem Gerät, und gelöschte Browser-Daten sind unwiederbringlich weg.</p>
+      <button class="btn" onclick="triggerExport()">⬇️ Sicherung erstellen</button>
+    </div>
+    <div class="card">
+      <strong>Sicherung einspielen</strong>
+      <p class="muted">Achtung: Beim Einspielen werden alle aktuellen Daten auf diesem Gerät <strong>ersetzt</strong>.</p>
+      <input id="import-file" type="file" accept="application/json,.json" onchange="onImportFile(this)" style="display:none">
+      <button class="btn secondary" onclick="document.getElementById('import-file').click()">⬆️ Sicherungsdatei wählen</button>
+    </div>
+  `;
+}
+
+function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(',')[1] || '');
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+async function triggerExport() {
+  const [cats, entries, files] = await Promise.all([
+    dbGetAll('cats'), dbGetAll('entries'), dbGetAll('files')
+  ]);
+  const out = [];
+  for (const f of files) {
+    out.push({ id: f.id, entryId: f.entryId, name: f.name, mime: f.mime, createdAt: f.createdAt || null, data: await blobToBase64(f.blob) });
+  }
+  const payload = {
+    app: 'kittennotebook',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    cats, entries,
+    files: out
+  };
+  const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `kittennotebook-sicherung-${todayStr()}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+function base64ToBlob(b64, mime) {
+  const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+  return new Blob([bytes], { type: mime || 'application/octet-stream' });
+}
+async function onImportFile(input) {
+  const file = input.files && input.files[0];
+  input.value = '';
+  if (!file) return;
+  let payload;
+  try {
+    payload = JSON.parse(await file.text());
+  } catch (e) {
+    alert('Die Datei konnte nicht gelesen werden.');
+    return;
+  }
+  if (payload.app !== 'kittennotebook' || !Array.isArray(payload.cats) || !Array.isArray(payload.entries)) {
+    alert('Das ist keine gültige KittenNotebook-Sicherungsdatei.');
+    return;
+  }
+  if (!confirm('Wirklich alle aktuellen Daten durch die Sicherung ersetzen?')) return;
+  await Promise.all([dbClear('cats'), dbClear('entries'), dbClear('files')]);
+  for (const c of payload.cats) await dbPut('cats', c);
+  for (const e of payload.entries) await dbPut('entries', e);
+  if (Array.isArray(payload.files)) {
+    for (const f of payload.files) {
+      if (!f || typeof f.data !== 'string') continue;
+      await dbPut('files', {
+        id: f.id, entryId: f.entryId, name: f.name || 'datei', mime: f.mime || 'application/octet-stream',
+        blob: base64ToBlob(f.data, f.mime), createdAt: f.createdAt || null
+      });
+    }
+  }
+  alert(`Sicherung eingespielt: ${payload.cats.length} Katzen, ${payload.entries.length} Einträge.`);
+  nav('overview');
+}
+
+async function render() {
+  urlCache.forEach((u) => URL.revokeObjectURL(u));
+  urlCache.length = 0;
+  const app = document.getElementById('app');
+  try {
+    switch (state.view) {
+      case 'overview': app.innerHTML = await renderOverview(); break;
+      case 'cats': app.innerHTML = await renderCats(); break;
+      case 'catDetail': app.innerHTML = await renderCatDetail(); break;
+      case 'catForm': app.innerHTML = await renderCatForm(); break;
+      case 'entryForm': app.innerHTML = await renderEntryForm(); break;
+      case 'entryDetail': app.innerHTML = await renderEntryDetail(); break;
+      case 'backup': app.innerHTML = await renderBackup(); break;
+      default: app.innerHTML = await renderOverview();
+    }
+  } catch (err) {
+    app.innerHTML = `<div class="card" style="border-color:#fecaca"><strong>Fehler:</strong> ${esc(err && err.message || err)}</div>`;
+  }
+  if (state.view === 'entryForm') {
+    onTypeChange();
+    renderFilePreview();
+  }
+  if (state.view === 'catForm' && !state.catFoto && state.catId) {
+    showCatFotoPreview(false);
+  }
+  window.scrollTo(0, 0);
+}
+
+async function main() {
+  db = await openDb();
+  await render();
+}
+main();
+
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  navigator.serviceWorker.register('./sw.js').catch(() => {});
+}
+</script>
+</body>
+</html>

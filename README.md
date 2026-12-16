@@ -1,4 +1,4 @@
-# kittennotebook – Katzenakte (Offline-App)
+# kittennotebook – KittenNotebook (Offline-App)
 
 Eine kostenlose, deutsche Web-App für das Android-Smartphone, in der alle Daten der eigenen
 Katzen gesammelt werden: Impfungen, Entwurmungen, Tierarztbesuche, Gewichtsverlauf sowie Fotos
