@@ -1,4 +1,4 @@
-const CACHE = 'kittennotebook-v3';
+const CACHE = 'kittennotebook-v4';
 const ASSETS = [
   './',
   './index.html',
@@ -28,7 +28,11 @@ self.addEventListener('fetch', (event) => {
 
   if (request.mode === 'navigate') {
     event.respondWith(
-      caches.match('./index.html').then((cached) => cached || fetch(request))
+      fetch(request).then((response) => {
+        const copy = response.clone();
+        caches.open(CACHE).then((cache) => cache.put('./index.html', copy));
+        return response;
+      }).catch(() => caches.match('./index.html').then((cached) => cached || caches.match('./')))
     );
     return;
   }
