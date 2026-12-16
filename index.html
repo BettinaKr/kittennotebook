@@ -163,7 +163,7 @@
 <script>
 'use strict';
 
-const APP_VERSION = '4';
+const APP_VERSION = '5';
 
 const TYPES = {
   impfung:    { label: 'Impfung',        icon: '💉', color: '#2563eb' },
@@ -469,7 +469,7 @@ async function renderCats() {
 
 function weightChart(points) {
   if (points.length < 2) return '';
-  const W = 320, H = 150, P = 30;
+  const W = 320, H = 165, P = 30;
   const times = points.map((p) => parseDate(p.datum).getTime());
   const vals = points.map((p) => p.gewicht);
   let minT = Math.min(...times), maxT = Math.max(...times);
@@ -482,13 +482,25 @@ function weightChart(points) {
   const line = points.map((p, i) => `${i === 0 ? 'M' : 'L'}${X(times[i]).toFixed(1)},${Y(vals[i]).toFixed(1)}`).join(' ');
   const dots = points.map((p, i) =>
     `<circle cx="${X(times[i]).toFixed(1)}" cy="${Y(vals[i]).toFixed(1)}" r="3.5" fill="#059669"/>`).join('');
-  const first = points[0], last = points[points.length - 1];
+  const fmtShort = (s) => {
+    const [y, m, d] = String(s).split('-');
+    return `${d}.${m}.${y.slice(2)}`;
+  };
+  const n = points.length;
+  const ticks = [...new Set(n <= 4 ? points.map((_, i) => i) : [0, Math.round((n - 1) / 3), Math.round(2 * (n - 1) / 3), n - 1])];
+  const dateLabels = ticks.map((i) => {
+    const anchor = i === 0 ? 'start' : (i === n - 1 ? 'end' : 'middle');
+    const x = Math.min(Math.max(X(times[i]), 4), W - 4);
+    return `<text x="${x.toFixed(1)}" y="${(H - P + 14).toFixed(1)}" text-anchor="${anchor}" font-size="9.5" fill="#64748b">${fmtShort(points[i].datum)}</text>`;
+  }).join('');
+  const first = points[0], last = points[n - 1];
   return `<svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block">
     <line x1="${P}" y1="${H - P}" x2="${W - P}" y2="${H - P}" stroke="#e2e8f0" stroke-width="1"/>
     <path d="${line}" fill="none" stroke="#059669" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
     ${dots}
     <text x="${X(times[0]).toFixed(1)}" y="${(Y(first.gewicht) - 8).toFixed(1)}" text-anchor="middle" font-size="11" fill="#059669">${String(first.gewicht).replace('.', ',')} kg</text>
-    <text x="${Math.min(X(times[points.length - 1]), W - P - 12).toFixed(1)}" y="${(Y(last.gewicht) - 8).toFixed(1)}" text-anchor="middle" font-size="11" fill="#059669">${String(last.gewicht).replace('.', ',')} kg</text>
+    <text x="${Math.min(X(times[n - 1]), W - P - 12).toFixed(1)}" y="${(Y(last.gewicht) - 8).toFixed(1)}" text-anchor="middle" font-size="11" fill="#059669">${String(last.gewicht).replace('.', ',')} kg</text>
+    ${dateLabels}
   </svg>`;
 }
 
