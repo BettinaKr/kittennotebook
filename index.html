@@ -163,6 +163,8 @@
 <script>
 'use strict';
 
+const APP_VERSION = '4';
+
 const TYPES = {
   impfung:    { label: 'Impfung',        icon: '💉', color: '#2563eb' },
   entwurmung: { label: 'Entwurmung',     icon: '💊', color: '#d97706' },
@@ -425,6 +427,7 @@ async function renderOverview() {
     <div class="section-title">Fällige Termine</div>
     ${overdue ? `<div class="card" style="border-color:#fecaca;background:#fef2f2"><strong style="color:var(--danger)">⏰ ${overdue} Termin${overdue === 1 ? '' : 'e'} überfällig</strong></div>` : ''}
     ${dueSection(cats, entries)}
+    <p class="muted" style="text-align:center;margin-top:20px">KittenNotebook · Version ${APP_VERSION}</p>
   `;
 }
 
