@@ -163,7 +163,7 @@
 <script>
 'use strict';
 
-const APP_VERSION = '5';
+const APP_VERSION = '6';
 
 const TYPES = {
   impfung:    { label: 'Impfung',        icon: '💉', color: '#2563eb' },
@@ -556,7 +556,7 @@ async function renderCatDetail() {
       <div>
         <div style="font-size:1.2rem;font-weight:700">${esc(cat.name)}</div>
         <div class="muted">${cat.geburtstag ? `geb. ${fmtDate(cat.geburtstag)} · ${esc(ageText(cat.geburtstag))}` : 'Geburtsdatum unbekannt'}</div>
-        ${cat.chip ? `<div class="muted">🐶 Chip: <strong style="color:var(--text)">${esc(cat.chip)}</strong></div>` : ''}
+        ${cat.chip ? `<div class="muted">🐈 Chip: <strong style="color:var(--text)">${esc(cat.chip)}</strong></div>` : ''}
       </div>
     </div>
     ${cat.notizen ? `<div class="card"><div class="muted" style="white-space:pre-wrap">${esc(cat.notizen)}</div></div>` : ''}
