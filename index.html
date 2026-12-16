@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0f766e">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="description" content="Katzenakte: Impfungen, Entwurmungen, Gewicht und Dokumente – offline auf deinem Gerät.">
-<title>Katzenakte</title>
+<meta name="description" content="KittenNotebook: Impfungen, Entwurmungen, Gewicht und Dokumente – offline auf deinem Gerät.">
+<title>KittenNotebook</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <style>
@@ -152,7 +152,7 @@
 <body>
 <header>
   <button class="back-btn" id="backBtn" style="display:none" onclick="back()">‹ Zurück</button>
-  <h1 id="topTitle">Katzenakte</h1>
+  <h1 id="topTitle">KittenNotebook</h1>
 </header>
 <main id="app"></main>
 <nav class="bottom" id="nav">
@@ -404,12 +404,12 @@ function dueSection(cats, entries) {
 
 async function renderOverview() {
   const [cats, entries] = await Promise.all([dbGetAll('cats'), dbGetAll('entries')]);
-  setHeader('Katzenakte', false);
+  setHeader('KittenNotebook', false);
   setNavActive('overview');
   if (!cats.length) {
     return `<div class="empty">
       <div class="big">🐈</div>
-      <p>Willkommen bei deiner Katzenakte!<br>Lege deine erste Katze an, um loszulegen.</p>
+      <p>Willkommen in deinem KittenNotebook!<br>Lege deine erste Katze an, um loszulegen.</p>
       <button class="btn" onclick="openCatForm()">Katze anlegen</button>
     </div>`;
   }
@@ -927,7 +927,7 @@ async function onImportFile(input) {
     return;
   }
   if (payload.app !== 'kittennotebook' || !Array.isArray(payload.cats) || !Array.isArray(payload.entries)) {
-    alert('Das ist keine gültige Katzenakte-Sicherungsdatei.');
+    alert('Das ist keine gültige KittenNotebook-Sicherungsdatei.');
     return;
   }
   if (!confirm('Wirklich alle aktuellen Daten durch die Sicherung ersetzen?')) return;

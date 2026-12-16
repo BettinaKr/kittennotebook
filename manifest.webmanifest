@@ -1,6 +1,6 @@
 {
-  "name": "KittenNotebook – Katzenakte",
-  "short_name": "Katzenakte",
+  "name": "KittenNotebook",
+  "short_name": "KittenNotebook",
   "description": "Impfungen, Entwurmungen, Gewicht und Dokumente für deine Katzen – offline, nur auf deinem Gerät.",
   "lang": "de",
   "start_url": "./index.html",
