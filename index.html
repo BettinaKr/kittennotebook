@@ -414,8 +414,14 @@ async function renderOverview() {
     </div>`;
   }
   const overdue = entries.filter((e) => e.naechsteFaellig && daysUntil(e.naechsteFaellig) < 0).length;
+  const catsSorted = cats.slice().sort((a, b) => a.name.localeCompare(b.name));
+  const counts = new Map();
+  for (const e of entries) counts.set(e.catId, (counts.get(e.catId) || 0) + 1);
   return `
     <p class="muted" style="margin:2px 2px 10px">${new Date().toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>
+    <div class="section-title">Meine Katzen</div>
+    ${catsSorted.map((c) => catRow(c, counts.get(c.id) || 0)).join('')}
+    <button class="btn small secondary" onclick="openCatForm()">＋ Katze anlegen</button>
     <div class="section-title">Fällige Termine</div>
     ${overdue ? `<div class="card" style="border-color:#fecaca;background:#fef2f2"><strong style="color:var(--danger)">⏰ ${overdue} Termin${overdue === 1 ? '' : 'e'} überfällig</strong></div>` : ''}
     ${dueSection(cats, entries)}
