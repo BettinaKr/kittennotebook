@@ -535,6 +535,7 @@ async function renderCatDetail() {
       <div>
         <div style="font-size:1.2rem;font-weight:700">${esc(cat.name)}</div>
         <div class="muted">${cat.geburtstag ? `geb. ${fmtDate(cat.geburtstag)} · ${esc(ageText(cat.geburtstag))}` : 'Geburtsdatum unbekannt'}</div>
+        ${cat.chip ? `<div class="muted">🐶 Chip: <strong style="color:var(--text)">${esc(cat.chip)}</strong></div>` : ''}
       </div>
     </div>
     ${cat.notizen ? `<div class="card"><div class="muted" style="white-space:pre-wrap">${esc(cat.notizen)}</div></div>` : ''}
@@ -755,6 +756,10 @@ async function renderCatForm() {
       <input id="c-geburtstag" type="date" value="${cat ? (cat.geburtstag || '') : ''}">
     </div>
     <div class="field">
+      <label for="c-chip">Chip-Nummer <span class="muted">(optional)</span></label>
+      <input id="c-chip" type="text" inputmode="numeric" autocomplete="off" placeholder="z. B. 276098106564730" value="${cat ? esc(cat.chip || '') : ''}">
+    </div>
+    <div class="field">
       <label for="c-foto">Foto <span class="muted">(optional)</span></label>
       <input id="c-foto" type="file" accept="image/*" onchange="onCatFotoChange(this)">
       <div class="previewwrap" id="cat-foto-preview" style="${hasFoto ? '' : 'display:none'}"></div>
@@ -807,6 +812,7 @@ async function saveCat(event) {
     id: state.catId || uuid(),
     name,
     geburtstag: document.getElementById('c-geburtstag').value || null,
+    chip: (document.getElementById('c-chip').value || '').trim(),
     notizen: (document.getElementById('c-notizen').value || '').trim(),
     createdAt: new Date().toISOString()
   };
