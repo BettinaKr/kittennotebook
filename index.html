@@ -636,6 +636,11 @@ async function renderEntryForm() {
       <label for="f-gewicht">Gewicht (kg)</label>
       <input id="f-gewicht" type="number" inputmode="decimal" min="0" step="0.01" placeholder="z. B. 4,2" value="${entry && entry.gewicht != null ? entry.gewicht : ''}">
     </div>
+    <div class="field" id="row-gewicht-opt" style="display:${isWeight ? 'none' : ''}">
+      <label for="f-gewicht-opt">Gewicht bei diesem Termin (optional)</label>
+      <input id="f-gewicht-opt" type="number" inputmode="decimal" min="0" step="0.01" placeholder="z. B. 4,2">
+      <div class="hint">Wird automatisch als Gewichtseintrag mit demselben Datum gespeichert – existiert dort schon ein Wert für den Tag, wird er aktualisiert.</div>
+    </div>
     <div class="field">
       <label for="f-notizen">Notizen <span class="muted">(optional)</span></label>
       <textarea id="f-notizen" placeholder="z. B. vom Tierarzt empfohlen, gut vertragen">${entry ? esc(entry.notizen || '') : ''}</textarea>
@@ -656,6 +661,7 @@ function onTypeChange() {
   const isWeight = el.value === 'gewicht';
   document.getElementById('row-next').style.display = isWeight ? 'none' : '';
   document.getElementById('row-gewicht').style.display = isWeight ? '' : 'none';
+  document.getElementById('row-gewicht-opt').style.display = isWeight ? 'none' : '';
   document.getElementById('row-titel').style.display = isWeight ? 'none' : '';
 }
 
@@ -699,6 +705,15 @@ async function saveEntry(event) {
     if (!isFinite(gewicht) || gewicht <= 0) { alert('Bitte ein gültiges Gewicht in kg angeben.'); return; }
     gewicht = Math.round(gewicht * 100) / 100;
   }
+  let terminGewicht = null;
+  if (typ !== 'gewicht') {
+    const rawW = String(document.getElementById('f-gewicht-opt').value || '').trim().replace(',', '.');
+    if (rawW) {
+      terminGewicht = parseFloat(rawW);
+      if (!isFinite(terminGewicht) || terminGewicht <= 0) { alert('Bitte ein gültiges Gewicht angeben – oder das Feld leer lassen.'); return; }
+      terminGewicht = Math.round(terminGewicht * 100) / 100;
+    }
+  }
   const entry = {
     id: state.entryId || uuid(),
     catId,
@@ -725,6 +740,20 @@ async function saveEntry(event) {
   for (const id of state.deleteFileIds) await dbDel('files', id);
   state.pendingFiles = [];
   state.deleteFileIds = [];
+  if (terminGewicht != null) {
+    const catEntries = await dbByIndex('entries', 'catId', catId);
+    const existing = catEntries.find((e) => e.typ === 'gewicht' && e.datum === datum);
+    if (existing) {
+      existing.gewicht = terminGewicht;
+      await dbPut('entries', existing);
+    } else {
+      await dbPut('entries', {
+        id: uuid(), catId, typ: 'gewicht', titel: '', datum,
+        naechsteFaellig: null, gewicht: terminGewicht, notizen: '',
+        createdAt: new Date().toISOString(), anzahlDateien: 0
+      });
+    }
+  }
   const catExists = await dbGet('cats', catId);
   if (catExists) { openEntryDetail(catId, entry.id); } else { openCat(catId); }
 }
