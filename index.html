@@ -164,13 +164,13 @@
 <main id="app"></main>
 <nav class="bottom" id="nav">
   <button data-view="overview" class="active" onclick="nav('overview')"><span class="ni">🏠</span>Übersicht</button>
-  <button data-view="cats" onclick="nav('cats')"><span class="ni">🐈</span>Katzen</button>
+  <button data-view="cats" onclick="nav('cats')"><span class="ni">🐾</span>Tiere</button>
   <button data-view="backup" onclick="nav('backup')"><span class="ni">💾</span>Sicherung</button>
 </nav>
 <script>
 'use strict';
 
-const APP_VERSION = '8';
+const APP_VERSION = '9';
 
 const TYPES = {
   impfung:    { label: 'Impfung',        icon: '💉', color: '#2563eb' },
@@ -181,6 +181,18 @@ const TYPES = {
   sonstiges:  { label: 'Sonstiges',      icon: '📋', color: '#64748b' }
 };
 const DUE_TYPES = ['impfung', 'entwurmung', 'tierarzt', 'sonstiges'];
+const SPECIES = {
+  katze:           { label: 'Katze',           icon: '🐈', plural: 'Katzen' },
+  hund:            { label: 'Hund',            icon: '🐕', plural: 'Hunde' },
+  kaninchen:       { label: 'Kaninchen',       icon: '🐇', plural: 'Kaninchen' },
+  meerschweinchen: { label: 'Meerschweinchen', icon: '🐹', plural: 'Meerschweinchen' },
+  vogel:           { label: 'Vogel',           icon: '🦜', plural: 'Vögel' },
+  fisch:           { label: 'Fisch',           icon: '🐠', plural: 'Fische' },
+  reptil:          { label: 'Reptil',          icon: '🦎', plural: 'Reptilien' },
+  pferd:           { label: 'Pferd',           icon: '🐴', plural: 'Pferde' },
+  sonstiges:       { label: 'Sonstiges',       icon: '🐾', plural: 'Tiere' }
+};
+const speciesOf = (c) => SPECIES[c.tierart] || SPECIES.katze;
 const AVATAR_COLORS = ['#0f766e', '#7c3aed', '#d97706', '#2563eb', '#db2777', '#059669', '#dc2626'];
 
 const state = {
@@ -428,9 +440,9 @@ async function renderOverview() {
   setNavActive('overview');
   if (!cats.length) {
     return `<div class="empty">
-      <div class="big">🐈</div>
-      <p>Willkommen in deinem KittenNotebook!<br>Lege deine erste Katze an, um loszulegen.</p>
-      <button class="btn" onclick="openCatForm()">Katze anlegen</button>
+      <div class="big">🐾</div>
+      <p>Willkommen in deinem KittenNotebook!<br>Lege dein erstes Tier an, um loszulegen.</p>
+      <button class="btn" onclick="openCatForm()">Tier anlegen</button>
     </div>`;
   }
   const overdue = entries.filter((e) => e.naechsteFaellig && daysUntil(e.naechsteFaellig) < 0).length;
@@ -439,10 +451,10 @@ async function renderOverview() {
   for (const e of entries) counts.set(e.catId, (counts.get(e.catId) || 0) + 1);
   return `
     <p class="muted" style="margin:2px 2px 10px">${new Date().toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>
-    <div class="section-title">Meine Katzen</div>
+    <div class="section-title">Meine Tiere</div>
     ${catsSorted.map((c) => catRow(c, counts.get(c.id) || 0)).join('')}
     <div style="display:flex;gap:8px">
-      <button class="btn small secondary" style="flex:1" onclick="openCatForm()">＋ Katze anlegen</button>
+      <button class="btn small secondary" style="flex:1" onclick="openCatForm()">＋ Tier anlegen</button>
       <button class="btn small secondary" style="flex:1" onclick="openEntryForm(null, null, 'termin')">📅 Termin anlegen</button>
     </div>
     <div class="section-title">Fällige Termine</div>
@@ -460,11 +472,16 @@ function catRow(c, count) {
     avatar = `<div class="avatar initial" style="background:${avatarColor(c.name)}">${esc(c.name.trim().charAt(0).toUpperCase() || '?')}</div>`;
   }
   const age = ageText(c.geburtstag);
+  const sp = speciesOf(c);
+  const parts = [];
+  if (c.tierart && c.tierart !== 'katze') parts.push(`${sp.icon} ${esc(sp.label)}`);
+  if (age) parts.push(esc(age));
+  if (count != null) parts.push(`${count} ${count === 1 ? 'Eintrag' : 'Einträge'}`);
   return `<div class="cat-row" onclick="openCat('${c.id}')">
     ${avatar}
     <div class="info">
       <div class="name">${esc(c.name)}</div>
-      <div class="muted">${age ? esc(age) + (count != null ? ' · ' : '') : ''}${count != null ? `${count} ${count === 1 ? 'Eintrag' : 'Einträge'}` : ''}</div>
+      <div class="muted">${parts.join(' · ')}</div>
     </div>
     <span class="muted">›</span>
   </div>`;
@@ -472,20 +489,20 @@ function catRow(c, count) {
 
 async function renderCats() {
   const [cats, entries] = await Promise.all([dbGetAll('cats'), dbGetAll('entries')]);
-  setHeader('Katzen', false);
+  setHeader('Tiere', false);
   setNavActive('cats');
   if (!cats.length) {
     return `<div class="empty">
-      <div class="big">🐈</div>
-      <p>Noch keine Katze angelegt.</p>
-      <button class="btn" onclick="openCatForm()">Katze anlegen</button>
+      <div class="big">🐾</div>
+      <p>Noch kein Tier angelegt.</p>
+      <button class="btn" onclick="openCatForm()">Tier anlegen</button>
     </div>`;
   }
   cats.sort((a, b) => a.name.localeCompare(b.name));
   const counts = new Map();
   for (const e of entries) counts.set(e.catId, (counts.get(e.catId) || 0) + 1);
   return cats.map((c) => catRow(c, counts.get(c.id) || 0)).join('') +
-    `<button class="btn secondary" onclick="openCatForm()">＋ Katze anlegen</button>`;
+    `<button class="btn secondary" onclick="openCatForm()">＋ Tier anlegen</button>`;
 }
 
 function weightChart(points) {
@@ -579,8 +596,8 @@ async function renderCatDetail() {
       ${avatar}
       <div>
         <div style="font-size:1.2rem;font-weight:700">${esc(cat.name)}</div>
-        <div class="muted">${cat.geburtstag ? `geb. ${fmtDate(cat.geburtstag)} · ${esc(ageText(cat.geburtstag))}` : 'Geburtsdatum unbekannt'}</div>
-        ${cat.chip ? `<div class="muted">🐈 Chip: <strong style="color:var(--text)">${esc(cat.chip)}</strong></div>` : ''}
+        <div class="muted">${speciesOf(cat).icon} ${esc(speciesOf(cat).label)}${cat.geburtstag ? ` · geb. ${fmtDate(cat.geburtstag)} · ${esc(ageText(cat.geburtstag))}` : ' · Geburtsdatum unbekannt'}</div>
+        ${cat.chip ? `<div class="muted">🐾 Chip: <strong style="color:var(--text)">${esc(cat.chip)}</strong></div>` : ''}
       </div>
     </div>
     ${cat.notizen ? `<div class="card"><div class="muted" style="white-space:pre-wrap">${esc(cat.notizen)}</div></div>` : ''}
@@ -639,7 +656,7 @@ async function renderEntryForm() {
   if (!cats.length) {
     setHeader('Eintrag hinzufügen', true);
     setNavActive('cats');
-    return `<div class="empty"><div class="big">🐈</div><p>Lege zuerst eine Katze an.</p><button class="btn" onclick="openCatForm()">Katze anlegen</button></div>`;
+    return `<div class="empty"><div class="big">🐾</div><p>Lege zuerst ein Tier an.</p><button class="btn" onclick="openCatForm()">Tier anlegen</button></div>`;
   }
   let entry = null;
   if (state.entryId) entry = await dbGet('entries', state.entryId);
@@ -651,14 +668,14 @@ async function renderEntryForm() {
   state.savedFiles = entry ? await dbByIndex('files', 'entryId', entry.id) : [];
 
   const catOptions = cats.map((c) =>
-    `<option value="${c.id}" ${c.id === selCat ? 'selected' : ''}>${esc(c.name)}</option>`).join('');
+    `<option value="${c.id}" ${c.id === selCat ? 'selected' : ''}>${speciesOf(c).icon} ${esc(c.name)} (${esc(speciesOf(c).label)})</option>`).join('');
   const typOptions = Object.entries(TYPES).map(([key, t]) =>
     `<option value="${key}" ${key === typ ? 'selected' : ''}>${t.icon} ${t.label}</option>`).join('');
 
   return `
   <form onsubmit="saveEntry(event)">
     <div class="field">
-      <label for="f-cat">Katze</label>
+      <label for="f-cat">Tier</label>
       <select id="f-cat">${catOptions}</select>
     </div>
     <div class="field">
@@ -746,7 +763,7 @@ async function saveEntry(event) {
   const catId = document.getElementById('f-cat').value;
   const typ = document.getElementById('f-typ').value;
   const datum = document.getElementById('f-datum').value;
-  if (!catId || !datum) { alert('Bitte Katze und Datum angeben.'); return; }
+  if (!catId || !datum) { alert('Bitte Tier und Datum angeben.'); return; }
   let gewicht = null;
   if (typ === 'gewicht') {
     const raw = String(document.getElementById('f-gewicht').value || '').trim().replace(',', '.');
@@ -818,13 +835,20 @@ async function deleteEntry(catId, entryId) {
 async function renderCatForm() {
   let cat = null;
   if (state.catId) cat = await dbGet('cats', state.catId);
-  setHeader(cat ? 'Katze bearbeiten' : 'Katze anlegen', true);
+  setHeader(cat ? 'Tier bearbeiten' : 'Tier anlegen', true);
   setNavActive('cats');
   state.catFoto = null;
   state.catFotoRemoved = false;
   const hasFoto = !!cat?.foto;
+  const tierart = cat?.tierart || 'katze';
+  const speciesOptions = Object.entries(SPECIES).map(([key, s]) =>
+    `<option value="${key}" ${key === tierart ? 'selected' : ''}>${s.icon} ${s.label}</option>`).join('');
   return `
   <form onsubmit="saveCat(event)">
+    <div class="field">
+      <label for="c-tierart">Tierart</label>
+      <select id="c-tierart">${speciesOptions}</select>
+    </div>
     <div class="field">
       <label for="c-name">Name</label>
       <input id="c-name" type="text" required placeholder="z. B. Mimi" value="${cat ? esc(cat.name) : ''}">
@@ -889,6 +913,7 @@ async function saveCat(event) {
   const cat = {
     id: state.catId || uuid(),
     name,
+    tierart: (document.getElementById('c-tierart')?.value) || 'katze',
     geburtstag: document.getElementById('c-geburtstag').value || null,
     chip: (document.getElementById('c-chip').value || '').trim(),
     notizen: (document.getElementById('c-notizen').value || '').trim(),
@@ -936,7 +961,7 @@ async function renderBackup() {
   return `
     <div class="card">
       <div class="statgrid">
-        <div class="stat"><div class="num">${cats.length}</div><div class="lbl">Katzen</div></div>
+        <div class="stat"><div class="num">${cats.length}</div><div class="lbl">Tiere</div></div>
         <div class="stat"><div class="num">${entries.length}</div><div class="lbl">Einträge</div></div>
         <div class="stat"><div class="num">${files.length}</div><div class="lbl">Dateien</div></div>
       </div>
@@ -944,7 +969,7 @@ async function renderBackup() {
     </div>
     <div class="card">
       <strong>Alle Daten exportieren</strong>
-      <p class="muted">Erstellt eine JSON-Datei mit allen Katzen, Einträgen und Dokumenten. Speichere sie sicher ab (z. B. in Google Drive) – die App speichert nur auf diesem Gerät, und gelöschte Browser-Daten sind unwiederbringlich weg.</p>
+      <p class="muted">Erstellt eine JSON-Datei mit allen Tieren, Einträgen und Dokumenten. Speichere sie sicher ab (z. B. in Google Drive) – die App speichert nur auf diesem Gerät, und gelöschte Browser-Daten sind unwiederbringlich weg.</p>
       <button class="btn" onclick="triggerExport()">⬇️ Sicherung erstellen</button>
     </div>
     <div class="card">
@@ -1021,7 +1046,7 @@ async function onImportFile(input) {
       });
     }
   }
-  alert(`Sicherung eingespielt: ${payload.cats.length} Katzen, ${payload.entries.length} Einträge.`);
+  alert(`Sicherung eingespielt: ${payload.cats.length} Tiere, ${payload.entries.length} Einträge.`);
   nav('overview');
 }
 
