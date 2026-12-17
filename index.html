@@ -169,6 +169,7 @@ const TYPES = {
   impfung:    { label: 'Impfung',        icon: '💉', color: '#2563eb' },
   entwurmung: { label: 'Entwurmung',     icon: '💊', color: '#d97706' },
   tierarzt:   { label: 'Tierarztbesuch', icon: '🩺', color: '#7c3aed' },
+  termin:     { label: 'Termin',         icon: '📅', color: '#0ea5e9' },
   gewicht:    { label: 'Gewicht',        icon: '⚖️', color: '#059669' },
   sonstiges:  { label: 'Sonstiges',      icon: '📋', color: '#64748b' }
 };
@@ -375,8 +376,12 @@ function dueSection(cats, entries) {
   const catById = new Map(cats.map((c) => [c.id, c]));
   const items = [];
   for (const e of entries) {
-    if (!e.naechsteFaellig || !catById.has(e.catId)) continue;
-    items.push({ cat: catById.get(e.catId), entry: e, date: e.naechsteFaellig });
+    if (!catById.has(e.catId)) continue;
+    if (e.typ === 'termin') {
+      if (daysUntil(e.datum) >= 0) items.push({ cat: catById.get(e.catId), entry: e, date: e.datum });
+    } else if (e.naechsteFaellig) {
+      items.push({ cat: catById.get(e.catId), entry: e, date: e.naechsteFaellig });
+    }
   }
   items.sort((a, b) => a.date.localeCompare(b.date) || a.cat.name.localeCompare(b.cat.name));
   if (!items.length) {
@@ -423,7 +428,10 @@ async function renderOverview() {
     <p class="muted" style="margin:2px 2px 10px">${new Date().toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>
     <div class="section-title">Meine Katzen</div>
     ${catsSorted.map((c) => catRow(c, counts.get(c.id) || 0)).join('')}
-    <button class="btn small secondary" onclick="openCatForm()">＋ Katze anlegen</button>
+    <div style="display:flex;gap:8px">
+      <button class="btn small secondary" style="flex:1" onclick="openCatForm()">＋ Katze anlegen</button>
+      <button class="btn small secondary" style="flex:1" onclick="openEntryForm(null, null, 'termin')">📅 Termin anlegen</button>
+    </div>
     <div class="section-title">Fällige Termine</div>
     ${overdue ? `<div class="card" style="border-color:#fecaca;background:#fef2f2"><strong style="color:var(--danger)">⏰ ${overdue} Termin${overdue === 1 ? '' : 'e'} überfällig</strong></div>` : ''}
     ${dueSection(cats, entries)}
@@ -641,6 +649,7 @@ async function renderEntryForm() {
     <div class="field">
       <label for="f-datum">Datum</label>
       <input id="f-datum" type="date" required value="${entry ? entry.datum : todayStr()}">
+      <div class="hint" id="datum-hint" style="display:none">Eigenständig angelegter Termin – erscheint auf der Übersicht, bis das Datum vorbei ist.</div>
     </div>
     <div class="field" id="row-next">
       <label for="f-next">Nächste Fälligkeit <span class="muted">(optional)</span></label>
@@ -674,10 +683,12 @@ function onTypeChange() {
   const el = document.getElementById('f-typ');
   if (!el) return;
   const isWeight = el.value === 'gewicht';
-  document.getElementById('row-next').style.display = isWeight ? 'none' : '';
+  const isTermin = el.value === 'termin';
+  document.getElementById('row-next').style.display = isWeight || isTermin ? 'none' : '';
   document.getElementById('row-gewicht').style.display = isWeight ? '' : 'none';
   document.getElementById('row-gewicht-opt').style.display = isWeight ? 'none' : '';
   document.getElementById('row-titel').style.display = isWeight ? 'none' : '';
+  document.getElementById('datum-hint').style.display = isTermin ? '' : 'none';
 }
 
 function renderFilePreview() {
