@@ -137,6 +137,13 @@
   }
   .pf button { background: none; border: none; color: var(--danger); font-size: 1rem; padding: 4px; }
   .chartwrap { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 10px; margin-bottom: 12px; }
+  .filterrow { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  .fchip {
+    background: var(--card); border: 1px solid var(--border); border-radius: 999px;
+    padding: 7px 12px; font-size: 0.85rem; color: var(--text);
+  }
+  .fchip.active { background: var(--primary); color: #fff; border-color: var(--primary); font-weight: 600; }
+  .fchip .fcount { opacity: 0.65; font-size: 0.78rem; }
   .weightlist { font-size: 0.92rem; }
   .weightlist div { display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px solid var(--border); }
   .weightlist div:last-child { border-bottom: none; }
@@ -163,7 +170,7 @@
 <script>
 'use strict';
 
-const APP_VERSION = '7';
+const APP_VERSION = '8';
 
 const TYPES = {
   impfung:    { label: 'Impfung',        icon: '💉', color: '#2563eb' },
@@ -181,6 +188,7 @@ const state = {
   catId: null,
   entryId: null,
   entryPresetType: null,
+  timelineFilter: 'alle',
   returnTo: null,
   pendingFiles: [],
   savedFiles: [],
@@ -336,7 +344,12 @@ function openCat(id) {
   state.view = 'catDetail';
   state.catId = id;
   state.entryId = null;
+  state.timelineFilter = 'alle';
   state.returnTo = null;
+  render();
+}
+function setFilter(key) {
+  state.timelineFilter = key;
   render();
 }
 function openCatForm(id) {
@@ -519,7 +532,16 @@ async function renderCatDetail() {
     avatar = `<div class="avatar initial" style="background:${avatarColor(cat.name)};width:72px;height:72px">${esc(cat.name.trim().charAt(0).toUpperCase() || '?')}</div>`;
   }
   const weightEntries = entries.filter((e) => e.typ === 'gewicht').sort((a, b) => a.datum.localeCompare(b.datum));
-  const others = entries.filter((e) => e.typ !== 'gewicht');
+  const filter = state.timelineFilter || 'alle';
+  const others = entries.filter((e) => e.typ !== 'gewicht' && (filter === 'alle' || e.typ === filter));
+
+  const counts = new Map();
+  for (const e of entries) counts.set(e.typ, (counts.get(e.typ) || 0) + 1);
+  const filterChips = ['alle', ...Object.keys(TYPES)].map((key) => {
+    const label = key === 'alle' ? 'Alle' : `${TYPES[key].icon} ${TYPES[key].label}`;
+    const count = key === 'alle' ? entries.length : (counts.get(key) || 0);
+    return `<button class="fchip ${filter === key ? 'active' : ''}" onclick="setFilter('${key}')">${esc(label)} <span class="fcount">${count}</span></button>`;
+  }).join('');
 
   const timeline = others.length ? others.map((e) => {
     const t = TYPES[e.typ] || TYPES.sonstiges;
@@ -538,9 +560,9 @@ async function renderCatDetail() {
         ${e.anzahlDateien ? `<span class="muted">📎 ${e.anzahlDateien}</span>` : ''}
       </div>
     </div>`;
-  }).join('') : `<div class="card empty">Noch keine Einträge.</div>`;
+  }).join('') : `<div class="card empty">${filter === 'alle' ? 'Noch keine Einträge.' : 'Keine Einträge dieser Art.'}</div>`;
 
-  const gewichtHtml = `
+  const gewichtHtml = (filter === 'alle' || filter === 'gewicht') ? `
     <div class="section-title">Gewicht</div>
     ${weightEntries.length ? `
       <div class="chartwrap">${weightChart(weightEntries)}</div>
@@ -550,7 +572,7 @@ async function renderCatDetail() {
       </div>
     ` : `<div class="card empty">Noch kein Gewicht eingetragen.</div>`}
     <button class="btn secondary" onclick="openEntryForm('${cat.id}', null, 'gewicht')">⚖️ Gewicht eintragen</button>
-  `;
+  ` : '';
 
   return `
     <div class="card profilehead">
@@ -566,6 +588,7 @@ async function renderCatDetail() {
       <button class="btn" style="margin-top:0" onclick="openEntryForm('${cat.id}')">＋ Eintrag hinzufügen</button>
     </div>
     <div class="section-title">Impfungen, Entwurmungen &amp; Besuche</div>
+    <div class="filterrow">${filterChips}</div>
     ${timeline}
     ${gewichtHtml}
     <div class="btnrow">
