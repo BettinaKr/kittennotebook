@@ -174,7 +174,7 @@
 <script>
 'use strict';
 
-const APP_VERSION = '13';
+const APP_VERSION = '14';
 
 const TYPES = {
   impfung:    { label: 'Impfung',        icon: '💉', color: '#2563eb' },
@@ -491,16 +491,12 @@ function dueSection(cats, reminders, entries) {
     const calAction = it.isRem
       ? `exportReminderICS('${it.cat.id}','${it.entry.id}')`
       : `exportSingleICS('${it.cat.id}','${it.entry.id}')`;
-    const doneBtn = it.isRem
-      ? `<button class="cal-mini" title="Als Eintrag umwandeln" onclick="openEntryFromReminder('${it.cat.id}','${it.entry.id}');event.stopPropagation()">✔️</button>`
-      : '';
     return `<div class="due-item" onclick="${openAction}">
       <span class="di">${t.icon}</span>
       <div class="body">
         <div class="cat">${esc(it.cat.name)}</div>
         <div class="what">${t.label}${it.entry.titel ? ': ' + esc(it.entry.titel) : ''}</div>
       </div>
-      ${doneBtn}
       <button class="cal-mini" title="In den Handy-Kalender" onclick="${calAction};event.stopPropagation()">📅</button>
       <span class="chip ${info.cls}">${info.text}</span>
     </div>`;
@@ -674,7 +670,6 @@ async function renderCatDetail() {
           <div class="titel">${t.label}${r.titel ? ': ' + esc(r.titel) : ''}</div>
           <div class="muted">${fmtDate(r.datum)} · <span class="chip ${info.cls}" style="font-size:0.68rem">${info.text}</span></div>
         </div>
-        <button class="cal-mini" title="Als Eintrag umwandeln" onclick="openEntryFromReminder('${cat.id}','${r.id}')">✔️</button>
         <button class="cal-mini" title="Erinnerung bearbeiten" onclick="openReminderForm('${cat.id}','${r.id}')">✏️</button>
         <button class="cal-mini" title="Erinnerung löschen" onclick="deleteReminder('${cat.id}','${r.id}')">🗑️</button>
       </div>
@@ -1007,7 +1002,7 @@ async function renderReminderForm() {
     </div>
     <div class="hint" style="margin-bottom:10px">Erinnerungen sind unabhängig von den Einträgen – Änderungen berühren die Vergangenheit nicht.</div>
     <div class="btnrow">
-      ${rem ? `<button type="button" class="btn secondary" style="margin-top:0" onclick="openEntryFromReminder('${cat.id}','${rem.id}')">✔️ Als Eintrag umwandeln</button>` : ''}
+      ${rem ? `<button type="button" class="btn secondary" style="margin-top:0" onclick="openEntryFromReminder('${cat.id}','${rem.id}')">Als Eintrag umwandeln</button>` : ''}
       ${rem ? `<button type="button" class="btn danger" style="margin-top:0" onclick="deleteReminder('${cat.id}','${rem.id}')">🗑️ Löschen</button>` : ''}
       <button type="button" class="btn secondary" style="margin-top:0" onclick="back()">Abbrechen</button>
       <button class="btn" style="margin-top:0">💾 Speichern</button>
