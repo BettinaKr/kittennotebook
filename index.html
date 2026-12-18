@@ -105,6 +105,11 @@
   .due-item + .due-item { border-top: 1px solid var(--border); margin-top: 10px; padding-top: 10px; }
   .due-item .di { font-size: 1.3rem; }
   .due-item .body { flex: 1; min-width: 0; }
+  .rem-row { display: flex; gap: 8px; align-items: center; padding: 7px 0; cursor: pointer; color: var(--muted); }
+  .rem-row + .rem-row { border-top: 1px solid var(--border); }
+  .rem-row .rem-date { flex: 0 0 auto; font-variant-numeric: tabular-nums; }
+  .rem-row .rem-what { flex: 1; min-width: 0; color: var(--text); }
+  .rem-row .rem-actions { flex: 0 0 auto; display: flex; gap: 6px; }
   .due-item .cat { font-weight: 600; }
   .due-item .what { font-size: 0.9rem; margin-top: 1px; }
   .entry-card { position: relative; }
@@ -174,7 +179,7 @@
 <script>
 'use strict';
 
-const APP_VERSION = '14';
+const APP_VERSION = '15';
 
 const TYPES = {
   impfung:    { label: 'Impfung',        icon: '💉', color: '#2563eb' },
@@ -662,24 +667,23 @@ async function renderCatDetail() {
   const catReminders = (await dbByIndex('reminders', 'catId', cat.id)).sort((a, b) => a.datum.localeCompare(b.datum));
   const reminderRows = catReminders.map((r) => {
     const t = TYPES[r.typ] || TYPES.sonstiges;
-    const info = dueInfo(r.datum);
-    return `<div class="card entry-card">
-      <div class="head" style="display:flex;align-items:center;gap:8px">
-        <span style="font-size:1.25rem">🛎️</span>
-        <div style="flex:1;min-width:0;cursor:pointer" onclick="openReminderForm('${cat.id}','${r.id}')">
-          <div class="titel">${t.label}${r.titel ? ': ' + esc(r.titel) : ''}</div>
-          <div class="muted">${fmtDate(r.datum)} · <span class="chip ${info.cls}" style="font-size:0.68rem">${info.text}</span></div>
-        </div>
-        <button class="cal-mini" title="Erinnerung bearbeiten" onclick="openReminderForm('${cat.id}','${r.id}')">✏️</button>
-        <button class="cal-mini" title="Erinnerung löschen" onclick="deleteReminder('${cat.id}','${r.id}')">🗑️</button>
-      </div>
+    const overdue = daysUntil(r.datum) < 0;
+    return `<div class="rem-row" onclick="openReminderForm('${cat.id}','${r.id}')">
+      <span class="rem-date" style="${overdue ? 'color:var(--danger)' : ''}">${fmtDate(r.datum)}</span>
+      <span class="rem-what">${t.icon} ${t.label}${r.titel ? ': ' + esc(r.titel) : ''}</span>
+      <span class="rem-actions">
+        <button class="cal-mini" title="Erinnerung bearbeiten" onclick="event.stopPropagation();openReminderForm('${cat.id}','${r.id}')">✏️</button>
+        <button class="cal-mini" title="Erinnerung löschen" onclick="event.stopPropagation();deleteReminder('${cat.id}','${r.id}')">🗑️</button>
+      </span>
     </div>`;
   }).join('');
-  const reminderHtml = `
-    <div class="section-title">🛎️ Zukünftige Erinnerungen</div>
-    ${catReminders.length ? reminderRows : `<div class="card empty">Keine Erinnerungen geplant.</div>`}
-    <button class="btn secondary" onclick="openReminderForm('${cat.id}', null)">🛎️ Erinnerung anlegen</button>
-  `;
+  const reminderHtml = catReminders.length ? `
+    <div class="section-title" style="margin-top:14px">🛎️ Geplante Erinnerungen</div>
+    <div class="card" style="padding:8px 12px;font-size:0.82rem">
+      ${reminderRows}
+    </div>
+    <button class="btn small secondary" style="margin-top:8px" onclick="openReminderForm('${cat.id}', null)">🛎️ Erinnerung anlegen</button>
+  ` : '';
 
   return `
     <div class="card profilehead">
@@ -694,11 +698,11 @@ async function renderCatDetail() {
     <div class="btnrow">
       <button class="btn" style="margin-top:0" onclick="openEntryForm('${cat.id}')">＋ Eintrag hinzufügen</button>
     </div>
-    ${reminderHtml}
     <div class="section-title">Impfungen, Entwurmungen &amp; Besuche</div>
     <div class="filterrow">${filterChips}</div>
     ${timeline}
     ${gewichtHtml}
+    ${reminderHtml}
     <div class="btnrow">
       <button class="btn secondary" style="margin-top:0" onclick="openCatForm('${cat.id}')">✏️ Bearbeiten</button>
       <button class="btn danger" style="margin-top:0" onclick="deleteCat('${cat.id}')">🗑️ Löschen</button>
