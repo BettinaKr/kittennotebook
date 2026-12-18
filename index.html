@@ -144,6 +144,7 @@
   }
   .fchip.active { background: var(--primary); color: #fff; border-color: var(--primary); font-weight: 600; }
   .fchip .fcount { opacity: 0.65; font-size: 0.78rem; }
+  .cal-mini { background: none; border: none; font-size: 1.15rem; padding: 4px; }
   .weightlist { font-size: 0.92rem; }
   .weightlist div { display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px solid var(--border); }
   .weightlist div:last-child { border-bottom: none; }
@@ -170,7 +171,7 @@
 <script>
 'use strict';
 
-const APP_VERSION = '10';
+const APP_VERSION = '11';
 
 const TYPES = {
   impfung:    { label: 'Impfung',        icon: '💉', color: '#2563eb' },
@@ -447,6 +448,7 @@ function dueSection(cats, entries) {
         <div class="cat">${esc(it.cat.name)}</div>
         <div class="what">${t.label}${it.entry.titel ? ': ' + esc(it.entry.titel) : ''}</div>
       </div>
+      <button class="cal-mini" title="Einzelnen Termin in den Handy-Kalender" onclick="exportSingleICS('${it.cat.id}','${it.entry.id}');event.stopPropagation()">📅</button>
       <span class="chip ${info.cls}">${info.text}</span>
     </div>`;
   }).join('');
@@ -665,6 +667,7 @@ async function renderEntryDetail() {
       ${files.length ? `<div class="thumbs">${previews}</div>` : ''}
     </div>
     <div class="btnrow">
+      ${entryReminderDate(entry) ? `<button class="btn secondary" style="margin-top:0" onclick="exportSingleICS('${entry.catId}','${entry.id}')">📅 Zum Handy-Kalender hinzufügen</button>` : ''}
       <button class="btn" style="margin-top:0" onclick="openEntryForm('${entry.catId}','${entry.id}')">✏️ Bearbeiten</button>
       <button class="btn danger" style="margin-top:0" onclick="deleteEntry('${entry.catId}','${entry.id}')">🗑️ Löschen</button>
     </div>
@@ -1021,41 +1024,53 @@ function nextDay(s) {
   const t = new Date(Date.UTC(y, m - 1, d + 1));
   return `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}-${String(t.getUTCDate()).padStart(2, '0')}`;
 }
-async function exportICS() {
-  const [cats, entries] = await Promise.all([dbGetAll('cats'), dbGetAll('entries')]);
-  const items = collectDueItems(cats, entries).filter((i) => daysUntil(i.date) >= 0);
-  if (!items.length) { alert('Keine anstehenden Termine zum Übertragen.'); return; }
-  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//KittenNotebook//Termine//DE', 'CALSCALE:GREGORIAN'];
-  for (const it of items) {
-    const t = TYPES[it.entry.typ] || TYPES.sonstiges;
-    const sp = speciesOf(it.cat);
-    const title = `${sp.icon} ${it.cat.name} – ${t.label}${it.entry.titel ? ': ' + it.entry.titel : ''}`;
-    lines.push(
-      'BEGIN:VEVENT',
-      `UID:${uuid()}@kittennotebook`,
-      `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z')}`,
-      `DTSTART;VALUE=DATE:${icsDate(it.date)}`,
-      `DTEND;VALUE=DATE:${icsDate(nextDay(it.date))}`,
-      `SUMMARY:${icsEscape(title)}`,
-      `DESCRIPTION:${icsEscape(`KittenNotebook · ${dueInfo(it.date).text}`)}`,
-      'BEGIN:VALARM',
-      'TRIGGER:-P1D',
-      'ACTION:DISPLAY',
-      'DESCRIPTION:Erinnerung',
-      'END:VALARM',
-      'END:VEVENT'
-    );
-  }
-  lines.push('END:VCALENDAR');
+function icsEventLines(cat, entry, date) {
+  const t = TYPES[entry.typ] || TYPES.sonstiges;
+  const sp = speciesOf(cat);
+  const title = `${sp.icon} ${cat.name} – ${t.label}${entry.titel ? ': ' + entry.titel : ''}`;
+  return [
+    'BEGIN:VEVENT',
+    `UID:${uuid()}@kittennotebook`,
+    `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z')}`,
+    `DTSTART;VALUE=DATE:${icsDate(date)}`,
+    `DTEND;VALUE=DATE:${icsDate(nextDay(date))}`,
+    `SUMMARY:${icsEscape(title)}`,
+    `DESCRIPTION:${icsEscape(`KittenNotebook · ${dueInfo(date).text}`)}`,
+    'BEGIN:VALARM',
+    'TRIGGER:-P1D',
+    'ACTION:DISPLAY',
+    'DESCRIPTION:Erinnerung',
+    'END:VALARM',
+    'END:VEVENT'
+  ];
+}
+function icsDownload(events, filename) {
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//KittenNotebook//Termine//DE', 'CALSCALE:GREGORIAN', ...events, 'END:VCALENDAR'];
   const blob = new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/calendar;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `kittennotebook-termine-${todayStr()}.ics`;
+  a.download = filename;
   document.body.appendChild(a);
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+function entryReminderDate(entry) {
+  return entry.typ === 'termin' ? (entry.datum || null) : (entry.naechsteFaellig || null);
+}
+async function exportICS() {
+  const [cats, entries] = await Promise.all([dbGetAll('cats'), dbGetAll('entries')]);
+  const items = collectDueItems(cats, entries).filter((i) => daysUntil(i.date) >= 0);
+  if (!items.length) { alert('Keine anstehenden Termine zum Übertragen.'); return; }
+  icsDownload(items.flatMap((it) => icsEventLines(it.cat, it.entry, it.date)), `kittennotebook-termine-${todayStr()}.ics`);
+}
+async function exportSingleICS(catId, entryId) {
+  const [cat, entry] = await Promise.all([dbGet('cats', catId), dbGet('entries', entryId)]);
+  if (!cat || !entry) return;
+  const date = entryReminderDate(entry);
+  if (!date) { alert('Für eine Erinnerung braucht dieser Eintrag eine „Nächste Fälligkeit“ – oder lege ihn als Termin an.'); return; }
+  icsDownload(icsEventLines(cat, entry, date), `kittennotebook-termin-${date}.ics`);
 }
 async function triggerExport() {
   const [cats, entries, files] = await Promise.all([
