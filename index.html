@@ -170,7 +170,7 @@
 <script>
 'use strict';
 
-const APP_VERSION = '9';
+const APP_VERSION = '10';
 
 const TYPES = {
   impfung:    { label: 'Impfung',        icon: '💉', color: '#2563eb' },
@@ -236,13 +236,6 @@ function fmtDate(s) {
 }
 function daysUntil(s) {
   return Math.round((parseDate(s) - parseDate(todayStr())) / 86400000);
-}
-function dueInfo(dateStr) {
-  const days = daysUntil(dateStr);
-  if (days < 0) return { cls: 'overdue', text: `fällig seit ${-days} ${-days === 1 ? 'Tag' : 'Tagen'}` };
-  if (days === 0) return { cls: 'soon', text: 'heute fällig' };
-  if (days <= 30) return { cls: 'soon', text: `in ${days} ${days === 1 ? 'Tag' : 'Tagen'} fällig` };
-  return { cls: 'later', text: `am ${fmtDate(dateStr)} fällig` };
 }
 function ageText(geburtstag) {
   if (!geburtstag) return '';
@@ -397,7 +390,24 @@ function openEntryDetail(catId, entryId) {
   render();
 }
 
-function dueSection(cats, entries) {
+function vorlaufTage() {
+  try {
+    const v = parseInt(localStorage.getItem('kn_vorlauf') || '30', 10);
+    return [7, 14, 30, 60, 90].includes(v) ? v : 30;
+  } catch (err) { return 30; }
+}
+function setVorlauf(v) {
+  try { localStorage.setItem('kn_vorlauf', String(v)); } catch (err) {}
+  render();
+}
+function dueInfo(dateStr) {
+  const days = daysUntil(dateStr);
+  if (days < 0) return { cls: 'overdue', text: `fällig seit ${-days} ${-days === 1 ? 'Tag' : 'Tagen'}` };
+  if (days === 0) return { cls: 'soon', text: 'heute fällig' };
+  if (days <= vorlaufTage()) return { cls: 'soon', text: `in ${days} ${days === 1 ? 'Tag' : 'Tagen'} fällig` };
+  return { cls: 'later', text: `am ${fmtDate(dateStr)} fällig` };
+}
+function collectDueItems(cats, entries) {
   const catById = new Map(cats.map((c) => [c.id, c]));
   const items = [];
   for (const e of entries) {
@@ -409,15 +419,24 @@ function dueSection(cats, entries) {
     }
   }
   items.sort((a, b) => a.date.localeCompare(b.date) || a.cat.name.localeCompare(b.cat.name));
+  return items;
+}
+function dueSection(cats, entries) {
+  const items = collectDueItems(cats, entries);
   if (!items.length) {
     return '<div class="empty"><div class="big">🎉</div>Keine anstehenden Termine.</div>';
   }
+  const sel = vorlaufTage();
+  const vorlaufSelect = `<div class="muted" style="font-size:0.8rem;margin:0 0 10px">Bald-fällig-Vorlauf:
+    <select onchange="setVorlauf(this.value)" style="font-size:0.8rem;padding:2px 6px;border-radius:8px;border:1px solid var(--border);background:var(--card);color:var(--text)">
+      ${[7, 14, 30, 60, 90].map((v) => `<option value="${v}" ${v === sel ? 'selected' : ''}>${v} Tage</option>`).join('')}
+    </select></div>`;
   const shown = items.slice(0, 15);
   const overdue = items.filter((i) => daysUntil(i.date) < 0).length;
-  const soon = items.filter((i) => { const d = daysUntil(i.date); return d >= 0 && d <= 30; }).length;
-  let head = '';
+  const soon = items.filter((i) => { const d = daysUntil(i.date); return d >= 0 && d <= vorlaufTage(); }).length;
+  let head = vorlaufSelect;
   if (overdue || soon) {
-    head = `<p class="muted" style="margin:0 0 10px">${overdue ? `<strong style="color:var(--danger)">${overdue} überfällig</strong>` : ''}${overdue && soon ? ' · ' : ''}${soon ? `<strong style="color:var(--warn)">${soon} bald fällig</strong>` : ''}</p>`;
+    head += `<p class="muted" style="margin:0 0 10px">${overdue ? `<strong style="color:var(--danger)">${overdue} überfällig</strong>` : ''}${overdue && soon ? ' · ' : ''}${soon ? `<strong style="color:var(--warn)">${soon} bald fällig</strong>` : ''}</p>`;
   }
   const rows = shown.map((it) => {
     const t = TYPES[it.entry.typ] || TYPES.sonstiges;
@@ -460,6 +479,7 @@ async function renderOverview() {
     <div class="section-title">Fällige Termine</div>
     ${overdue ? `<div class="card" style="border-color:#fecaca;background:#fef2f2"><strong style="color:var(--danger)">⏰ ${overdue} Termin${overdue === 1 ? '' : 'e'} überfällig</strong></div>` : ''}
     ${dueSection(cats, entries)}
+    ${collectDueItems(cats, entries).some((i) => daysUntil(i.date) >= 0) ? `<button class="btn small secondary" style="margin-top:10px" onclick="exportICS()">📅 Anstehende Termine in den Handy-Kalender übertragen</button>` : ''}
     <p class="muted" style="text-align:center;margin-top:20px">KittenNotebook · Version ${APP_VERSION}</p>
   `;
 }
@@ -971,6 +991,7 @@ async function renderBackup() {
       <strong>Alle Daten exportieren</strong>
       <p class="muted">Erstellt eine JSON-Datei mit allen Tieren, Einträgen und Dokumenten. Speichere sie sicher ab (z. B. in Google Drive) – die App speichert nur auf diesem Gerät, und gelöschte Browser-Daten sind unwiederbringlich weg.</p>
       <button class="btn" onclick="triggerExport()">⬇️ Sicherung erstellen</button>
+      <button class="btn secondary" onclick="exportICS()">📅 Anstehende Termine in den Handy-Kalender (.ics)</button>
     </div>
     <div class="card">
       <strong>Sicherung einspielen</strong>
@@ -988,6 +1009,53 @@ function blobToBase64(blob) {
     reader.onerror = () => reject(reader.error);
     reader.readAsDataURL(blob);
   });
+}
+function icsEscape(s) {
+  return String(s).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+}
+function icsDate(s) {
+  return String(s).replace(/-/g, '');
+}
+function nextDay(s) {
+  const [y, m, d] = String(s).split('-').map(Number);
+  const t = new Date(Date.UTC(y, m - 1, d + 1));
+  return `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}-${String(t.getUTCDate()).padStart(2, '0')}`;
+}
+async function exportICS() {
+  const [cats, entries] = await Promise.all([dbGetAll('cats'), dbGetAll('entries')]);
+  const items = collectDueItems(cats, entries).filter((i) => daysUntil(i.date) >= 0);
+  if (!items.length) { alert('Keine anstehenden Termine zum Übertragen.'); return; }
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//KittenNotebook//Termine//DE', 'CALSCALE:GREGORIAN'];
+  for (const it of items) {
+    const t = TYPES[it.entry.typ] || TYPES.sonstiges;
+    const sp = speciesOf(it.cat);
+    const title = `${sp.icon} ${it.cat.name} – ${t.label}${it.entry.titel ? ': ' + it.entry.titel : ''}`;
+    lines.push(
+      'BEGIN:VEVENT',
+      `UID:${uuid()}@kittennotebook`,
+      `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z')}`,
+      `DTSTART;VALUE=DATE:${icsDate(it.date)}`,
+      `DTEND;VALUE=DATE:${icsDate(nextDay(it.date))}`,
+      `SUMMARY:${icsEscape(title)}`,
+      `DESCRIPTION:${icsEscape(`KittenNotebook · ${dueInfo(it.date).text}`)}`,
+      'BEGIN:VALARM',
+      'TRIGGER:-P1D',
+      'ACTION:DISPLAY',
+      'DESCRIPTION:Erinnerung',
+      'END:VALARM',
+      'END:VEVENT'
+    );
+  }
+  lines.push('END:VCALENDAR');
+  const blob = new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/calendar;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `kittennotebook-termine-${todayStr()}.ics`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 async function triggerExport() {
   const [cats, entries, files] = await Promise.all([
