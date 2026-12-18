@@ -174,7 +174,7 @@
 <script>
 'use strict';
 
-const APP_VERSION = '12';
+const APP_VERSION = '13';
 
 const TYPES = {
   impfung:    { label: 'Impfung',        icon: '💉', color: '#2563eb' },
@@ -204,6 +204,8 @@ const state = {
   catId: null,
   entryId: null,
   entryPresetType: null,
+  entryPresetTitel: null,
+  convertReminderId: null,
   timelineFilter: 'alle',
   returnTo: null,
   pendingFiles: [],
@@ -272,7 +274,7 @@ function fileSizeText(bytes) {
 
 function openDb() {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open('kittennotebook', 1);
+    const req = indexedDB.open('kittennotebook', 2);
     req.onupgradeneeded = () => {
       const d = req.result;
       if (!d.objectStoreNames.contains('cats')) d.createObjectStore('cats', { keyPath: 'id' });
@@ -284,10 +286,30 @@ function openDb() {
         const s = d.createObjectStore('files', { keyPath: 'id' });
         s.createIndex('entryId', 'entryId');
       }
+      if (!d.objectStoreNames.contains('reminders')) {
+        const s = d.createObjectStore('reminders', { keyPath: 'id' });
+        s.createIndex('catId', 'catId');
+      }
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
+}
+async function migrateReminders() {
+  const entries = await dbGetAll('entries');
+  for (const e of entries) {
+    if (!e.naechsteFaellig) continue;
+    const rems = await dbByIndex('reminders', 'catId', e.catId);
+    if (!rems.some((r) => r.entryId === e.id)) {
+      await dbPut('reminders', {
+        id: uuid(), catId: e.catId, entryId: e.id, typ: e.typ,
+        titel: e.titel || '', datum: e.naechsteFaellig, notizen: '',
+        createdAt: new Date().toISOString()
+      });
+    }
+    delete e.naechsteFaellig;
+    await dbPut('entries', e);
+  }
 }
 function tx(store, mode, fn) {
   return new Promise((resolve, reject) => {
@@ -369,11 +391,13 @@ function openCatForm(id) {
   state.returnTo = id ? { view: 'catDetail', catId: id } : null;
   render();
 }
-function openEntryForm(catId, entryId, presetType) {
+function openEntryForm(catId, entryId, presetType, presetTitel) {
   state.view = 'entryForm';
   state.catId = catId || null;
   state.entryId = entryId || null;
   state.entryPresetType = presetType || null;
+  state.entryPresetTitel = presetTitel || null;
+  state.convertReminderId = null;
   state.pendingFiles = [];
   state.savedFiles = [];
   state.deleteFileIds = [];
@@ -390,6 +414,21 @@ function openEntryDetail(catId, entryId) {
   state.view = 'entryDetail';
   state.catId = catId;
   state.entryId = entryId;
+  state.returnTo = { view: 'catDetail', catId };
+  render();
+}
+async function openEntryFromReminder(catId, reminderId) {
+  const rem = await dbGet('reminders', reminderId);
+  if (!rem) return;
+  state.view = 'entryForm';
+  state.catId = catId;
+  state.entryId = null;
+  state.entryPresetType = rem.typ;
+  state.entryPresetTitel = rem.titel || '';
+  state.convertReminderId = reminderId;
+  state.pendingFiles = [];
+  state.savedFiles = [];
+  state.deleteFileIds = [];
   state.returnTo = { view: 'catDetail', catId };
   render();
 }
@@ -411,22 +450,23 @@ function dueInfo(dateStr) {
   if (days <= vorlaufTage()) return { cls: 'soon', text: `in ${days} ${days === 1 ? 'Tag' : 'Tagen'} fällig` };
   return { cls: 'later', text: `am ${fmtDate(dateStr)} fällig` };
 }
-function collectDueItems(cats, entries) {
+function collectDueItems(cats, reminders, entries) {
   const catById = new Map(cats.map((c) => [c.id, c]));
   const items = [];
+  for (const r of reminders) {
+    if (!catById.has(r.catId)) continue;
+    items.push({ cat: catById.get(r.catId), entry: r, date: r.datum, isRem: true });
+  }
   for (const e of entries) {
-    if (!catById.has(e.catId)) continue;
-    if (e.typ === 'termin') {
-      if (daysUntil(e.datum) >= 0) items.push({ cat: catById.get(e.catId), entry: e, date: e.datum });
-    } else if (e.naechsteFaellig) {
-      items.push({ cat: catById.get(e.catId), entry: e, date: e.naechsteFaellig });
+    if (e.typ === 'termin' && catById.has(e.catId)) {
+      items.push({ cat: catById.get(e.catId), entry: e, date: e.datum, isRem: false });
     }
   }
   items.sort((a, b) => a.date.localeCompare(b.date) || a.cat.name.localeCompare(b.cat.name));
   return items;
 }
-function dueSection(cats, entries) {
-  const items = collectDueItems(cats, entries);
+function dueSection(cats, reminders, entries) {
+  const items = collectDueItems(cats, reminders, entries);
   if (!items.length) {
     return '<div class="empty"><div class="big">🎉</div>Keine anstehenden Termine.</div>';
   }
@@ -445,13 +485,23 @@ function dueSection(cats, entries) {
   const rows = shown.map((it) => {
     const t = TYPES[it.entry.typ] || TYPES.sonstiges;
     const info = dueInfo(it.date);
-    return `<div class="due-item" onclick="openEntryDetail('${it.cat.id}','${it.entry.id}')">
+    const openAction = it.isRem
+      ? `openReminderForm('${it.cat.id}','${it.entry.id}')`
+      : `openEntryDetail('${it.cat.id}','${it.entry.id}')`;
+    const calAction = it.isRem
+      ? `exportReminderICS('${it.cat.id}','${it.entry.id}')`
+      : `exportSingleICS('${it.cat.id}','${it.entry.id}')`;
+    const doneBtn = it.isRem
+      ? `<button class="cal-mini" title="Als Eintrag umwandeln" onclick="openEntryFromReminder('${it.cat.id}','${it.entry.id}');event.stopPropagation()">✔️</button>`
+      : '';
+    return `<div class="due-item" onclick="${openAction}">
       <span class="di">${t.icon}</span>
       <div class="body">
         <div class="cat">${esc(it.cat.name)}</div>
         <div class="what">${t.label}${it.entry.titel ? ': ' + esc(it.entry.titel) : ''}</div>
       </div>
-      <button class="cal-mini" title="Einzelnen Termin in den Handy-Kalender" onclick="exportSingleICS('${it.cat.id}','${it.entry.id}');event.stopPropagation()">📅</button>
+      ${doneBtn}
+      <button class="cal-mini" title="In den Handy-Kalender" onclick="${calAction};event.stopPropagation()">📅</button>
       <span class="chip ${info.cls}">${info.text}</span>
     </div>`;
   }).join('');
@@ -459,7 +509,7 @@ function dueSection(cats, entries) {
 }
 
 async function renderOverview() {
-  const [cats, entries] = await Promise.all([dbGetAll('cats'), dbGetAll('entries')]);
+  const [cats, entries, reminders] = await Promise.all([dbGetAll('cats'), dbGetAll('entries'), dbGetAll('reminders')]);
   setHeader('KittenNotebook', false);
   setNavActive('overview');
   if (!cats.length) {
@@ -469,7 +519,8 @@ async function renderOverview() {
       <button class="btn" onclick="openCatForm()">Tier anlegen</button>
     </div>`;
   }
-  const overdue = entries.filter((e) => e.naechsteFaellig && daysUntil(e.naechsteFaellig) < 0).length;
+  const dueItems = collectDueItems(cats, reminders, entries);
+  const overdue = dueItems.filter((i) => daysUntil(i.date) < 0).length;
   const catsSorted = cats.slice().sort((a, b) => a.name.localeCompare(b.name));
   const counts = new Map();
   for (const e of entries) counts.set(e.catId, (counts.get(e.catId) || 0) + 1);
@@ -481,10 +532,10 @@ async function renderOverview() {
       <button class="btn small secondary" style="flex:1" onclick="openCatForm()">＋ Tier anlegen</button>
       <button class="btn small secondary" style="flex:1" onclick="openEntryForm(null, null, 'termin')">📅 Termin anlegen</button>
     </div>
-    <div class="section-title">Fällige Termine</div>
+    <div class="section-title">Termine &amp; Erinnerungen</div>
     ${overdue ? `<div class="card" style="border-color:#fecaca;background:#fef2f2"><strong style="color:var(--danger)">⏰ ${overdue} Termin${overdue === 1 ? '' : 'e'} überfällig</strong></div>` : ''}
-    ${dueSection(cats, entries)}
-    ${collectDueItems(cats, entries).some((i) => daysUntil(i.date) >= 0) ? `<button class="btn small secondary" style="margin-top:10px" onclick="exportICS()">📅 Anstehende Termine in den Handy-Kalender übertragen</button>` : ''}
+    ${dueSection(cats, reminders, entries)}
+    ${dueItems.some((i) => daysUntil(i.date) >= 0) ? `<button class="btn small secondary" style="margin-top:10px" onclick="exportICS()">📅 Anstehende Termine in den Handy-Kalender übertragen</button>` : ''}
     <p class="muted" style="text-align:center;margin-top:20px">KittenNotebook · Version ${APP_VERSION}</p>
   `;
 }
@@ -587,11 +638,7 @@ async function renderCatDetail() {
 
   const timeline = others.length ? others.map((e) => {
     const t = TYPES[e.typ] || TYPES.sonstiges;
-    let sub = fmtDate(e.datum);
-    if (e.naechsteFaellig) {
-      const info = dueInfo(e.naechsteFaellig);
-      sub += ` · <span class="chip ${info.cls}" style="font-size:0.68rem">${info.text}</span>`;
-    }
+    const sub = fmtDate(e.datum);
     return `<div class="card entry-card" onclick="openEntryDetail('${cat.id}','${e.id}')">
       <div class="head">
         <span style="font-size:1.25rem">${t.icon}</span>
@@ -616,6 +663,29 @@ async function renderCatDetail() {
     <button class="btn secondary" onclick="openEntryForm('${cat.id}', null, 'gewicht')">⚖️ Gewicht eintragen</button>
   ` : '';
 
+  const catReminders = (await dbByIndex('reminders', 'catId', cat.id)).sort((a, b) => a.datum.localeCompare(b.datum));
+  const reminderRows = catReminders.map((r) => {
+    const t = TYPES[r.typ] || TYPES.sonstiges;
+    const info = dueInfo(r.datum);
+    return `<div class="card entry-card">
+      <div class="head" style="display:flex;align-items:center;gap:8px">
+        <span style="font-size:1.25rem">🛎️</span>
+        <div style="flex:1;min-width:0;cursor:pointer" onclick="openReminderForm('${cat.id}','${r.id}')">
+          <div class="titel">${t.label}${r.titel ? ': ' + esc(r.titel) : ''}</div>
+          <div class="muted">${fmtDate(r.datum)} · <span class="chip ${info.cls}" style="font-size:0.68rem">${info.text}</span></div>
+        </div>
+        <button class="cal-mini" title="Als Eintrag umwandeln" onclick="openEntryFromReminder('${cat.id}','${r.id}')">✔️</button>
+        <button class="cal-mini" title="Erinnerung bearbeiten" onclick="openReminderForm('${cat.id}','${r.id}')">✏️</button>
+        <button class="cal-mini" title="Erinnerung löschen" onclick="deleteReminder('${cat.id}','${r.id}')">🗑️</button>
+      </div>
+    </div>`;
+  }).join('');
+  const reminderHtml = `
+    <div class="section-title">🛎️ Zukünftige Erinnerungen</div>
+    ${catReminders.length ? reminderRows : `<div class="card empty">Keine Erinnerungen geplant.</div>`}
+    <button class="btn secondary" onclick="openReminderForm('${cat.id}', null)">🛎️ Erinnerung anlegen</button>
+  `;
+
   return `
     <div class="card profilehead">
       ${avatar}
@@ -629,6 +699,7 @@ async function renderCatDetail() {
     <div class="btnrow">
       <button class="btn" style="margin-top:0" onclick="openEntryForm('${cat.id}')">＋ Eintrag hinzufügen</button>
     </div>
+    ${reminderHtml}
     <div class="section-title">Impfungen, Entwurmungen &amp; Besuche</div>
     <div class="filterrow">${filterChips}</div>
     ${timeline}
@@ -655,6 +726,7 @@ async function renderEntryDetail() {
     }
     return `<a class="filelink" href="${url}" target="_blank" rel="noopener">📄 ${esc(f.name)} <span class="muted">${fileSizeText(f.blob.size)}</span></a>`;
   }).join('');
+  const linkedRem = (await dbByIndex('reminders', 'catId', entry.catId)).find((r) => r.entryId === entry.id);
   return `
     <div class="card">
       <div class="head" style="display:flex;align-items:center;gap:8px">
@@ -665,7 +737,7 @@ async function renderEntryDetail() {
         </div>
       </div>
       <div class="row muted" style="margin-top:10px"><strong style="color:var(--text)">Datum:</strong> ${fmtDate(entry.datum)}</div>
-      ${entry.naechsteFaellig ? `<div class="row" style="margin-top:6px"><strong>Nächste Fälligkeit:</strong> ${fmtDate(entry.naechsteFaellig)} <span class="chip ${dueInfo(entry.naechsteFaellig).cls}">${dueInfo(entry.naechsteFaellig).text}</span></div>` : ''}
+      ${linkedRem ? `<div class="row" style="margin-top:6px"><strong>🛎️ Erinnerung:</strong> ${fmtDate(linkedRem.datum)} <span class="chip ${dueInfo(linkedRem.datum).cls}">${dueInfo(linkedRem.datum).text}</span> <button class="cal-mini" title="Erinnerung bearbeiten" onclick="openReminderForm('${entry.catId}','${linkedRem.id}')">✏️</button></div>` : ''}
       ${entry.notizen ? `<div class="row" style="margin-top:10px;white-space:pre-wrap">${esc(entry.notizen)}</div>` : ''}
       ${files.length ? `<div class="thumbs">${previews}</div>` : ''}
     </div>
@@ -692,6 +764,7 @@ async function renderEntryForm() {
   const typ = entry ? entry.typ : (state.entryPresetType || 'impfung');
   const isWeight = typ === 'gewicht';
   state.savedFiles = entry ? await dbByIndex('files', 'entryId', entry.id) : [];
+  const linkedRem = entry ? (await dbByIndex('reminders', 'catId', entry.catId)).find((r) => r.entryId === entry.id) : null;
 
   const catOptions = cats.map((c) =>
     `<option value="${c.id}" ${c.id === selCat ? 'selected' : ''}>${speciesOf(c).icon} ${esc(c.name)} (${esc(speciesOf(c).label)})</option>`).join('');
@@ -710,7 +783,7 @@ async function renderEntryForm() {
     </div>
     <div class="field" id="row-titel">
       <label for="f-titel">Bezeichnung</label>
-      <input id="f-titel" type="text" placeholder="z. B. Tollwut, Drontal plus" value="${entry ? esc(entry.titel || '') : ''}">
+      <input id="f-titel" type="text" placeholder="z. B. Tollwut, Drontal plus" value="${entry ? esc(entry.titel || '') : esc(state.entryPresetTitel || '')}">
     </div>
     <div class="field">
       <label for="f-datum">Datum</label>
@@ -718,8 +791,9 @@ async function renderEntryForm() {
       <div class="hint" id="datum-hint" style="display:none">Eigenständig angelegter Termin – erscheint auf der Übersicht, bis das Datum vorbei ist.</div>
     </div>
     <div class="field" id="row-next">
-      <label for="f-next">Nächste Fälligkeit <span class="muted">(optional)</span></label>
-      <input id="f-next" type="date" value="${entry ? (entry.naechsteFaellig || '') : ''}">
+      <label for="f-next">🛎️ Erinnerung – Nächste Fälligkeit <span class="muted">(optional)</span></label>
+      <input id="f-next" type="date" value="${linkedRem ? linkedRem.datum : ''}">
+      <div class="hint">Die Erinnerung wird als eigener Datensatz gespeichert und lässt sich später separat ändern – der Eintrag hier bleibt unverändert.</div>
       <div class="hint">Die App erinnert auf der Übersicht an diesen Termin.</div>
     </div>
     <div class="field" id="row-gewicht" style="display:${isWeight ? '' : 'none'}">
@@ -812,7 +886,7 @@ async function saveEntry(event) {
     typ,
     titel: (document.getElementById('f-titel').value || '').trim(),
     datum,
-    naechsteFaellig: typ === 'gewicht' ? null : (document.getElementById('f-next').value || null),
+    naechsteFaellig: null,
     notizen: (document.getElementById('f-notizen').value || '').trim(),
     createdAt: new Date().toISOString()
   };
@@ -845,6 +919,21 @@ async function saveEntry(event) {
         createdAt: new Date().toISOString(), anzahlDateien: 0
       });
     }
+  }
+  const nextDate = (typ === 'gewicht' || typ === 'termin') ? '' : (document.getElementById('f-next').value || '');
+  const linkedRem = (await dbByIndex('reminders', 'catId', catId)).find((r) => r.entryId === entry.id);
+  if (nextDate) {
+    const rem = linkedRem || { id: uuid(), catId, entryId: entry.id, createdAt: new Date().toISOString() };
+    rem.typ = typ;
+    rem.titel = entry.titel;
+    rem.datum = nextDate;
+    await dbPut('reminders', rem);
+  } else if (linkedRem) {
+    await dbDel('reminders', linkedRem.id);
+  }
+  if (state.convertReminderId) {
+    await dbDel('reminders', state.convertReminderId);
+    state.convertReminderId = null;
   }
   const catExists = await dbGet('cats', catId);
   if (catExists) { openEntryDetail(catId, entry.id); } else { openCat(catId); }
@@ -883,6 +972,67 @@ function infoBox(message) {
     <div class="btnrow" style="margin-top:16px">
       <button class="btn" style="margin-top:0" id="modal-ok">OK</button>
     </div>`);
+}
+function openReminderForm(catId, reminderId) {
+  state.view = 'reminderForm';
+  state.catId = catId;
+  state.reminderId = reminderId || null;
+  state.returnTo = { view: 'catDetail', catId };
+  render();
+}
+async function renderReminderForm() {
+  const cat = await dbGet('cats', state.catId);
+  if (!cat) { state.view = 'cats'; return renderCats(); }
+  let rem = null;
+  if (state.reminderId) rem = await dbGet('reminders', state.reminderId);
+  setHeader(rem ? 'Erinnerung bearbeiten' : 'Erinnerung anlegen', true);
+  setNavActive('cats');
+  const typ = rem ? rem.typ : 'impfung';
+  const typOptions = Object.entries(TYPES).map(([k, t]) =>
+    `<option value="${k}" ${k === typ ? 'selected' : ''}>${t.icon} ${t.label}</option>`).join('');
+  return `
+  <form onsubmit="saveReminder(event)">
+    <div class="field"><label>Tier</label><input type="text" value="${speciesOf(cat).icon} ${esc(cat.name)}" disabled></div>
+    <div class="field">
+      <label for="r-typ">Art</label>
+      <select id="r-typ">${typOptions}</select>
+    </div>
+    <div class="field">
+      <label for="r-titel">Bezeichnung <span class="muted">(optional)</span></label>
+      <input id="r-titel" type="text" placeholder="z. B. Auffrischung Katzenschnupfen &amp; Katzenseuche" value="${rem ? esc(rem.titel || '') : ''}">
+    </div>
+    <div class="field">
+      <label for="r-datum">Fällig am</label>
+      <input id="r-datum" type="date" required value="${rem ? rem.datum : todayStr()}">
+    </div>
+    <div class="hint" style="margin-bottom:10px">Erinnerungen sind unabhängig von den Einträgen – Änderungen berühren die Vergangenheit nicht.</div>
+    <div class="btnrow">
+      ${rem ? `<button type="button" class="btn secondary" style="margin-top:0" onclick="openEntryFromReminder('${cat.id}','${rem.id}')">✔️ Als Eintrag umwandeln</button>` : ''}
+      ${rem ? `<button type="button" class="btn danger" style="margin-top:0" onclick="deleteReminder('${cat.id}','${rem.id}')">🗑️ Löschen</button>` : ''}
+      <button type="button" class="btn secondary" style="margin-top:0" onclick="back()">Abbrechen</button>
+      <button class="btn" style="margin-top:0">💾 Speichern</button>
+    </div>
+  </form>`;
+}
+async function saveReminder(event) {
+  event.preventDefault();
+  const catId = state.catId;
+  const datum = document.getElementById('r-datum').value;
+  if (!catId || !datum) { infoBox('Bitte ein Datum angeben.'); return; }
+  const old = state.reminderId ? await dbGet('reminders', state.reminderId) : null;
+  const rec = old || { id: uuid(), catId, createdAt: new Date().toISOString() };
+  rec.typ = document.getElementById('r-typ').value;
+  rec.titel = (document.getElementById('r-titel').value || '').trim();
+  rec.datum = datum;
+  await dbPut('reminders', rec);
+  openCat(catId);
+}
+function deleteReminder(catId, reminderId) {
+  confirmBox('Diese Erinnerung wirklich löschen?', 'Löschen').then(async (ok) => {
+    if (!ok) return;
+    await dbDel('reminders', reminderId);
+    openCat(catId);
+  });
 }
 async function deleteEntry(catId, entryId) {
   if (!await confirmBox('Diesen Eintrag wirklich löschen?', 'Löschen')) return;
@@ -1097,8 +1247,8 @@ function entryReminderDate(entry) {
   return entry.typ === 'termin' ? (entry.datum || null) : (entry.naechsteFaellig || null);
 }
 async function exportICS() {
-  const [cats, entries] = await Promise.all([dbGetAll('cats'), dbGetAll('entries')]);
-  const items = collectDueItems(cats, entries).filter((i) => daysUntil(i.date) >= 0);
+  const [cats, entries, reminders] = await Promise.all([dbGetAll('cats'), dbGetAll('entries'), dbGetAll('reminders')]);
+  const items = collectDueItems(cats, reminders, entries).filter((i) => daysUntil(i.date) >= 0);
   if (!items.length) { infoBox('Keine anstehenden Termine zum Übertragen.'); return; }
   icsDownload(items.flatMap((it) => icsEventLines(it.cat, it.entry, it.date)), `kittennotebook-termine-${todayStr()}.ics`);
 }
@@ -1109,9 +1259,14 @@ async function exportSingleICS(catId, entryId) {
   if (!date) { infoBox('Für eine Erinnerung braucht dieser Eintrag eine „Nächste Fälligkeit“ – oder lege ihn als Termin an.'); return; }
   icsDownload(icsEventLines(cat, entry, date), `kittennotebook-termin-${date}.ics`);
 }
+async function exportReminderICS(catId, reminderId) {
+  const [cat, rem] = await Promise.all([dbGet('cats', catId), dbGet('reminders', reminderId)]);
+  if (!cat || !rem) return;
+  icsDownload(icsEventLines(cat, rem, rem.datum), `kittennotebook-termin-${rem.datum}.ics`);
+}
 async function triggerExport() {
-  const [cats, entries, files] = await Promise.all([
-    dbGetAll('cats'), dbGetAll('entries'), dbGetAll('files')
+  const [cats, entries, files, reminders] = await Promise.all([
+    dbGetAll('cats'), dbGetAll('entries'), dbGetAll('files'), dbGetAll('reminders')
   ]);
   const out = [];
   for (const f of files) {
@@ -1122,6 +1277,7 @@ async function triggerExport() {
     version: 1,
     exportedAt: new Date().toISOString(),
     cats, entries,
+    reminders,
     files: out
   };
   const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
@@ -1154,9 +1310,12 @@ async function onImportFile(input) {
     return;
   }
   if (!await confirmBox('Wirklich alle aktuellen Daten durch die Sicherung ersetzen?', 'Ersetzen')) return;
-  await Promise.all([dbClear('cats'), dbClear('entries'), dbClear('files')]);
+  await Promise.all([dbClear('cats'), dbClear('entries'), dbClear('files'), dbClear('reminders')]);
   for (const c of payload.cats) await dbPut('cats', c);
   for (const e of payload.entries) await dbPut('entries', e);
+  if (Array.isArray(payload.reminders)) {
+    for (const r of payload.reminders) await dbPut('reminders', r);
+  }
   if (Array.isArray(payload.files)) {
     for (const f of payload.files) {
       if (!f || typeof f.data !== 'string') continue;
@@ -1166,6 +1325,7 @@ async function onImportFile(input) {
       });
     }
   }
+  await migrateReminders();
   await infoBox(`Sicherung eingespielt: ${payload.cats.length} Tiere, ${payload.entries.length} Einträge.`);
   nav('overview');
 }
@@ -1181,6 +1341,7 @@ async function render() {
       case 'catDetail': app.innerHTML = await renderCatDetail(); break;
       case 'catForm': app.innerHTML = await renderCatForm(); break;
       case 'entryForm': app.innerHTML = await renderEntryForm(); break;
+      case 'reminderForm': app.innerHTML = await renderReminderForm(); break;
       case 'entryDetail': app.innerHTML = await renderEntryDetail(); break;
       case 'backup': app.innerHTML = await renderBackup(); break;
       default: app.innerHTML = await renderOverview();
@@ -1200,6 +1361,7 @@ async function render() {
 
 async function main() {
   db = await openDb();
+  await migrateReminders();
   await render();
 }
 main();
