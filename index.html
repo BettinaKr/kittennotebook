@@ -179,7 +179,7 @@
 <script>
 'use strict';
 
-const APP_VERSION = '16';
+const APP_VERSION = '17';
 
 const TYPES = {
   impfung:    { label: 'Impfung',        icon: '💉', color: '#2563eb' },
@@ -537,7 +537,7 @@ async function renderOverview() {
     ${overdue ? `<div class="card" style="border-color:#fecaca;background:#fef2f2"><strong style="color:var(--danger)">⏰ ${overdue} Termin${overdue === 1 ? '' : 'e'} überfällig</strong></div>` : ''}
     ${dueSection(cats, reminders, entries)}
     ${dueItems.some((i) => daysUntil(i.date) >= 0) ? `<button class="btn small secondary" style="margin-top:10px" onclick="exportICS()">📅 Anstehende Termine in den Handy-Kalender übertragen</button>` : ''}
-    <p class="muted" style="text-align:center;margin-top:20px">KittenNotebook · Version ${APP_VERSION}</p>
+    <p class="muted" style="text-align:center;margin-top:20px">KittenNotebook · Version ${APP_VERSION}<br>🐾 Deine Daten bleiben auf deinem Gerät – bitte regelmäßig unter „Sicherung" exportieren.</p>
   `;
 }
 
@@ -1186,6 +1186,10 @@ async function renderBackup() {
       <p class="muted">Achtung: Beim Einspielen werden alle aktuellen Daten auf diesem Gerät <strong>ersetzt</strong>.</p>
       <input id="import-file" type="file" accept="application/json,.json" onchange="onImportFile(this)" style="display:none">
       <button class="btn secondary" onclick="document.getElementById('import-file').click()">⬆️ Sicherungsdatei wählen</button>
+    </div>
+    <div class="card">
+      <strong>🔒 Datenschutz</strong>
+      <p class="muted">KittenNotebook speichert alle Daten ausschließlich lokal auf deinem Gerät. Es gibt keine Konten, keine Server und keine Übertragung deiner Daten. Teile die App einfach per Link – jede Person sieht nur ihre eigenen Einträge.</p>
     </div>
   `;
 }
