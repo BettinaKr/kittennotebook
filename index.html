@@ -145,6 +145,9 @@
   .fchip.active { background: var(--primary); color: #fff; border-color: var(--primary); font-weight: 600; }
   .fchip .fcount { opacity: 0.65; font-size: 0.78rem; }
   .cal-mini { background: none; border: none; font-size: 1.15rem; padding: 4px; }
+  .modalwrap { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45); display: flex; align-items: center; justify-content: center; z-index: 200; padding: 20px; }
+  .modalbox { background: var(--card); border-radius: 16px; padding: 20px; max-width: 340px; width: 100%; box-shadow: 0 20px 50px rgba(15, 23, 42, 0.3); }
+  .modalbox p { margin: 0; line-height: 1.5; }
   .weightlist { font-size: 0.92rem; }
   .weightlist div { display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px solid var(--border); }
   .weightlist div:last-child { border-bottom: none; }
@@ -171,7 +174,7 @@
 <script>
 'use strict';
 
-const APP_VERSION = '11';
+const APP_VERSION = '12';
 
 const TYPES = {
   impfung:    { label: 'Impfung',        icon: '💉', color: '#2563eb' },
@@ -786,12 +789,12 @@ async function saveEntry(event) {
   const catId = document.getElementById('f-cat').value;
   const typ = document.getElementById('f-typ').value;
   const datum = document.getElementById('f-datum').value;
-  if (!catId || !datum) { alert('Bitte Tier und Datum angeben.'); return; }
+  if (!catId || !datum) { infoBox('Bitte Tier und Datum angeben.'); return; }
   let gewicht = null;
   if (typ === 'gewicht') {
     const raw = String(document.getElementById('f-gewicht').value || '').trim().replace(',', '.');
     gewicht = parseFloat(raw);
-    if (!isFinite(gewicht) || gewicht <= 0) { alert('Bitte ein gültiges Gewicht in kg angeben.'); return; }
+    if (!isFinite(gewicht) || gewicht <= 0) { infoBox('Bitte ein gültiges Gewicht in kg angeben.'); return; }
     gewicht = Math.round(gewicht * 100) / 100;
   }
   let terminGewicht = null;
@@ -799,7 +802,7 @@ async function saveEntry(event) {
     const rawW = String(document.getElementById('f-gewicht-opt').value || '').trim().replace(',', '.');
     if (rawW) {
       terminGewicht = parseFloat(rawW);
-      if (!isFinite(terminGewicht) || terminGewicht <= 0) { alert('Bitte ein gültiges Gewicht angeben – oder das Feld leer lassen.'); return; }
+      if (!isFinite(terminGewicht) || terminGewicht <= 0) { infoBox('Bitte ein gültiges Gewicht angeben – oder das Feld leer lassen.'); return; }
       terminGewicht = Math.round(terminGewicht * 100) / 100;
     }
   }
@@ -847,8 +850,42 @@ async function saveEntry(event) {
   if (catExists) { openEntryDetail(catId, entry.id); } else { openCat(catId); }
 }
 
+let modalResolve = null;
+function closeModal(result) {
+  const m = document.getElementById('modalwrap');
+  if (m) m.remove();
+  if (modalResolve) { const r = modalResolve; modalResolve = null; r(result); }
+}
+function showModal(innerHtml) {
+  return new Promise((resolve) => {
+    const existing = document.getElementById('modalwrap');
+    if (existing) existing.remove();
+    modalResolve = resolve;
+    const wrap = document.createElement('div');
+    wrap.id = 'modalwrap';
+    wrap.className = 'modalwrap';
+    wrap.innerHTML = `<div class="modalbox">${innerHtml}</div>`;
+    document.body.appendChild(wrap);
+    document.getElementById('modal-ok').onclick = () => closeModal(true);
+    const cancel = document.getElementById('modal-cancel');
+    if (cancel) cancel.onclick = () => closeModal(false);
+  });
+}
+function confirmBox(message, okLabel = 'OK') {
+  return showModal(`<p>${esc(message)}</p>
+    <div class="btnrow" style="margin-top:16px">
+      <button class="btn secondary" style="margin-top:0" id="modal-cancel">Abbrechen</button>
+      <button class="btn danger" style="margin-top:0" id="modal-ok">${esc(okLabel)}</button>
+    </div>`);
+}
+function infoBox(message) {
+  return showModal(`<p>${esc(message)}</p>
+    <div class="btnrow" style="margin-top:16px">
+      <button class="btn" style="margin-top:0" id="modal-ok">OK</button>
+    </div>`);
+}
 async function deleteEntry(catId, entryId) {
-  if (!confirm('Diesen Eintrag wirklich löschen?')) return;
+  if (!await confirmBox('Diesen Eintrag wirklich löschen?', 'Löschen')) return;
   const files = await dbByIndex('files', 'entryId', entryId);
   for (const f of files) await dbDel('files', f.id);
   await dbDel('entries', entryId);
@@ -932,7 +969,7 @@ function clearCatFoto() {
 async function saveCat(event) {
   event.preventDefault();
   const name = (document.getElementById('c-name').value || '').trim();
-  if (!name) { alert('Bitte einen Namen angeben.'); return; }
+  if (!name) { infoBox('Bitte einen Namen angeben.'); return; }
   const cat = {
     id: state.catId || uuid(),
     name,
@@ -957,7 +994,7 @@ async function saveCat(event) {
 async function deleteCat(catId) {
   const cat = await dbGet('cats', catId);
   if (!cat) return;
-  if (!confirm(`"${cat.name}" mit allen Einträgen wirklich löschen?`)) return;
+  if (!await confirmBox(`"${cat.name}" mit allen Einträgen wirklich löschen?`, 'Löschen')) return;
   const entries = await dbByIndex('entries', 'catId', catId);
   for (const e of entries) {
     const files = await dbByIndex('files', 'entryId', e.id);
@@ -1062,14 +1099,14 @@ function entryReminderDate(entry) {
 async function exportICS() {
   const [cats, entries] = await Promise.all([dbGetAll('cats'), dbGetAll('entries')]);
   const items = collectDueItems(cats, entries).filter((i) => daysUntil(i.date) >= 0);
-  if (!items.length) { alert('Keine anstehenden Termine zum Übertragen.'); return; }
+  if (!items.length) { infoBox('Keine anstehenden Termine zum Übertragen.'); return; }
   icsDownload(items.flatMap((it) => icsEventLines(it.cat, it.entry, it.date)), `kittennotebook-termine-${todayStr()}.ics`);
 }
 async function exportSingleICS(catId, entryId) {
   const [cat, entry] = await Promise.all([dbGet('cats', catId), dbGet('entries', entryId)]);
   if (!cat || !entry) return;
   const date = entryReminderDate(entry);
-  if (!date) { alert('Für eine Erinnerung braucht dieser Eintrag eine „Nächste Fälligkeit“ – oder lege ihn als Termin an.'); return; }
+  if (!date) { infoBox('Für eine Erinnerung braucht dieser Eintrag eine „Nächste Fälligkeit“ – oder lege ihn als Termin an.'); return; }
   icsDownload(icsEventLines(cat, entry, date), `kittennotebook-termin-${date}.ics`);
 }
 async function triggerExport() {
@@ -1109,14 +1146,14 @@ async function onImportFile(input) {
   try {
     payload = JSON.parse(await file.text());
   } catch (e) {
-    alert('Die Datei konnte nicht gelesen werden.');
+    infoBox('Die Datei konnte nicht gelesen werden.');
     return;
   }
   if (payload.app !== 'kittennotebook' || !Array.isArray(payload.cats) || !Array.isArray(payload.entries)) {
-    alert('Das ist keine gültige KittenNotebook-Sicherungsdatei.');
+    infoBox('Das ist keine gültige KittenNotebook-Sicherungsdatei.');
     return;
   }
-  if (!confirm('Wirklich alle aktuellen Daten durch die Sicherung ersetzen?')) return;
+  if (!await confirmBox('Wirklich alle aktuellen Daten durch die Sicherung ersetzen?', 'Ersetzen')) return;
   await Promise.all([dbClear('cats'), dbClear('entries'), dbClear('files')]);
   for (const c of payload.cats) await dbPut('cats', c);
   for (const e of payload.entries) await dbPut('entries', e);
@@ -1129,7 +1166,7 @@ async function onImportFile(input) {
       });
     }
   }
-  alert(`Sicherung eingespielt: ${payload.cats.length} Tiere, ${payload.entries.length} Einträge.`);
+  await infoBox(`Sicherung eingespielt: ${payload.cats.length} Tiere, ${payload.entries.length} Einträge.`);
   nav('overview');
 }
 
