@@ -179,7 +179,7 @@
 <script>
 'use strict';
 
-const APP_VERSION = '17';
+const APP_VERSION = '18';
 
 const TYPES = {
   impfung:    { label: 'Impfung',        icon: '💉', color: '#2563eb' },
@@ -266,7 +266,11 @@ function avatarColor(name) {
   for (const c of String(name)) h = (h * 31 + c.codePointAt(0)) >>> 0;
   return AVATAR_COLORS[h % AVATAR_COLORS.length];
 }
+function isBlob(x) {
+  return typeof Blob !== 'undefined' && x instanceof Blob;
+}
 function blobUrl(blob) {
+  if (!isBlob(blob)) return '';
   const url = URL.createObjectURL(blob);
   urlCache.push(url);
   return url;
@@ -543,7 +547,7 @@ async function renderOverview() {
 
 function catRow(c, count) {
   let avatar;
-  if (c.foto) {
+  if (isBlob(c.foto)) {
     avatar = `<img class="avatar" src="${blobUrl(c.foto)}" alt="${esc(c.name)}">`;
   } else {
     avatar = `<div class="avatar initial" style="background:${avatarColor(c.name)}">${esc(c.name.trim().charAt(0).toUpperCase() || '?')}</div>`;
@@ -620,7 +624,7 @@ async function renderCatDetail() {
   setNavActive('cats');
   const entries = (await dbByIndex('entries', 'catId', cat.id)).sort((a, b) => b.datum.localeCompare(a.datum));
   let avatar;
-  if (cat.foto) {
+  if (isBlob(cat.foto)) {
     avatar = `<img class="avatar" src="${blobUrl(cat.foto)}" alt="${esc(cat.name)}">`;
   } else {
     avatar = `<div class="avatar initial" style="background:${avatarColor(cat.name)};width:72px;height:72px">${esc(cat.name.trim().charAt(0).toUpperCase() || '?')}</div>`;
@@ -1047,7 +1051,7 @@ async function renderCatForm() {
   setNavActive('cats');
   state.catFoto = null;
   state.catFotoRemoved = false;
-  const hasFoto = !!cat?.foto;
+  const hasFoto = isBlob(cat?.foto);
   const tierart = cat?.tierart || 'katze';
   const speciesOptions = Object.entries(SPECIES).map(([key, s]) =>
     `<option value="${key}" ${key === tierart ? 'selected' : ''}>${s.icon} ${s.label}</option>`).join('');
@@ -1094,7 +1098,7 @@ function showCatFotoPreview(fromSaved) {
     return;
   }
   dbGet('cats', state.catId).then((c) => {
-    if (c && c.foto && !state.catFotoRemoved) box.innerHTML = `<img src="${blobUrl(c.foto)}" alt="Vorschau">`;
+    if (c && isBlob(c.foto) && !state.catFotoRemoved) box.innerHTML = `<img src="${blobUrl(c.foto)}" alt="Vorschau">`;
     else { box.style.display = 'none'; box.innerHTML = ''; }
   });
 }
@@ -1274,11 +1278,19 @@ async function triggerExport() {
   for (const f of files) {
     out.push({ id: f.id, entryId: f.entryId, name: f.name, mime: f.mime, createdAt: f.createdAt || null, data: await blobToBase64(f.blob) });
   }
+  const catOut = [];
+  for (const c of cats) {
+    const rec = Object.assign({}, c, { foto: null });
+    if (isBlob(c.foto)) {
+      rec.fotoData = { mime: c.foto.type || 'image/jpeg', data: await blobToBase64(c.foto) };
+    }
+    catOut.push(rec);
+  }
   const payload = {
     app: 'kittennotebook',
     version: 1,
     exportedAt: new Date().toISOString(),
-    cats, entries,
+    cats: catOut, entries,
     reminders,
     files: out
   };
@@ -1313,7 +1325,16 @@ async function onImportFile(input) {
   }
   if (!await confirmBox('Wirklich alle aktuellen Daten durch die Sicherung ersetzen?', 'Ersetzen')) return;
   await Promise.all([dbClear('cats'), dbClear('entries'), dbClear('files'), dbClear('reminders')]);
-  for (const c of payload.cats) await dbPut('cats', c);
+  for (const c of payload.cats) {
+    const rec = Object.assign({}, c);
+    if (rec.fotoData && typeof rec.fotoData.data === 'string') {
+      rec.foto = base64ToBlob(rec.fotoData.data, rec.fotoData.mime);
+    } else if (!isBlob(rec.foto)) {
+      rec.foto = null;
+    }
+    delete rec.fotoData;
+    await dbPut('cats', rec);
+  }
   for (const e of payload.entries) await dbPut('entries', e);
   if (Array.isArray(payload.reminders)) {
     for (const r of payload.reminders) await dbPut('reminders', r);
