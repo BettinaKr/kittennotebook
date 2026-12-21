@@ -179,7 +179,7 @@
 <script>
 'use strict';
 
-const APP_VERSION = '19';
+const APP_VERSION = '20';
 
 const TYPES = {
   impfung:    { label: 'Impfung',        icon: '💉', color: '#2563eb' },
@@ -641,7 +641,10 @@ async function renderCatDetail() {
     return `<button class="fchip ${filter === key ? 'active' : ''}" onclick="setFilter('${key}')">${esc(label)} <span class="fcount">${count}</span></button>`;
   }).join('');
 
-  const timeline = others.length ? others.map((e) => {
+  const futureTermins = others.filter((e) => e.typ === 'termin' && daysUntil(e.datum) >= 0)
+    .sort((a, b) => a.datum.localeCompare(b.datum));
+  const pastOthers = others.filter((e) => !(e.typ === 'termin' && daysUntil(e.datum) >= 0));
+  const timeline = pastOthers.length ? pastOthers.map((e) => {
     const t = TYPES[e.typ] || TYPES.sonstiges;
     const sub = fmtDate(e.datum);
     return `<div class="card entry-card" onclick="openEntryDetail('${cat.id}','${e.id}')">
@@ -669,19 +672,25 @@ async function renderCatDetail() {
   ` : '';
 
   const catReminders = (await dbByIndex('reminders', 'catId', cat.id)).sort((a, b) => a.datum.localeCompare(b.datum));
-  const reminderRows = catReminders.map((r) => {
+  const reminderItems = [
+    ...catReminders.map((r) => ({ id: r.id, datum: r.datum, typ: r.typ, titel: r.titel, isRem: true })),
+    ...futureTermins.map((e) => ({ id: e.id, datum: e.datum, typ: e.typ, titel: e.titel, isRem: false }))
+  ].sort((a, b) => a.datum.localeCompare(b.datum));
+  const reminderRows = reminderItems.map((r) => {
     const t = TYPES[r.typ] || TYPES.sonstiges;
     const overdue = daysUntil(r.datum) < 0;
-    return `<div class="rem-row" onclick="openReminderForm('${cat.id}','${r.id}')">
+    const openAction = r.isRem ? `openReminderForm('${cat.id}','${r.id}')` : `openEntryDetail('${cat.id}','${r.id}')`;
+    const editAction = r.isRem ? `openReminderForm('${cat.id}','${r.id}')` : `openEntryForm('${cat.id}','${r.id}')`;
+    return `<div class="rem-row" onclick="${openAction}">
       <span class="rem-date" style="${overdue ? 'color:var(--danger)' : ''}">${fmtDate(r.datum)}</span>
       <span class="rem-what">${t.icon} ${t.label}${r.titel ? ': ' + esc(r.titel) : ''}</span>
       <span class="rem-actions">
-        <button class="cal-mini" title="Erinnerung bearbeiten" onclick="event.stopPropagation();openReminderForm('${cat.id}','${r.id}')">✏️</button>
+        <button class="cal-mini" title="${r.isRem ? 'Erinnerung bearbeiten' : 'Termin bearbeiten'}" onclick="event.stopPropagation();${editAction}">✏️</button>
       </span>
     </div>`;
   }).join('');
-  const reminderHtml = catReminders.length ? `
-    <div class="section-title" style="margin-top:14px">🛎️ Geplante Erinnerungen</div>
+  const reminderHtml = reminderItems.length ? `
+    <div class="section-title" style="margin-top:14px">🛎️ Zukünftige Termine &amp; Erinnerungen</div>
     <div class="card" style="padding:8px 12px;font-size:0.82rem">
       ${reminderRows}
     </div>
