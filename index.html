@@ -153,7 +153,7 @@
   .modalwrap { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45); display: flex; align-items: center; justify-content: center; z-index: 200; padding: 20px; }
   .modalbox { background: var(--card); border-radius: 16px; padding: 20px; max-width: 340px; width: 100%; box-shadow: 0 20px 50px rgba(15, 23, 42, 0.3); }
   .modalbox p { margin: 0; line-height: 1.5; }
-  .weightlist { font-size: 0.92rem; }
+  .weightlist { font-size: 0.92rem; max-height: 260px; overflow-y: auto; }
   .weightlist div { display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px solid var(--border); }
   .weightlist div:last-child { border-bottom: none; }
   .danger-zone { margin-top: 14px; }
@@ -179,7 +179,7 @@
 <script>
 'use strict';
 
-const APP_VERSION = '18';
+const APP_VERSION = '19';
 
 const TYPES = {
   impfung:    { label: 'Impfung',        icon: '💉', color: '#2563eb' },
@@ -661,7 +661,7 @@ async function renderCatDetail() {
     ${weightEntries.length ? `
       <div class="chartwrap">${weightChart(weightEntries)}</div>
       <div class="card weightlist">
-        ${weightEntries.slice(-6).reverse().map((e) =>
+        ${weightEntries.slice().reverse().map((e) =>
           `<div><span>${fmtDate(e.datum)}</span><strong>${String(e.gewicht).replace('.', ',')} kg</strong></div>`).join('')}
       </div>
     ` : `<div class="card empty">Noch kein Gewicht eingetragen.</div>`}
