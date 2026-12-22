@@ -179,7 +179,7 @@
 <script>
 'use strict';
 
-const APP_VERSION = '25';
+const APP_VERSION = '26';
 
 const TYPES = {
   impfung:    { label: 'Impfung',        icon: '💉', color: '#2563eb' },
@@ -1478,7 +1478,7 @@ function showRuntimeError() {
 window.addEventListener('unhandledrejection', () => showRuntimeError());
 window.addEventListener('error', () => showRuntimeError());
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-  navigator.serviceWorker.register('./sw.js').then((reg) => {
+  navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((reg) => {
     reg.addEventListener('updatefound', () => {
       const sw = reg.installing;
       if (!sw) return;
