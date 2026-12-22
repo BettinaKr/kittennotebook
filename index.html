@@ -179,7 +179,7 @@
 <script>
 'use strict';
 
-const APP_VERSION = '20';
+const APP_VERSION = '21';
 
 const TYPES = {
   impfung:    { label: 'Impfung',        icon: '💉', color: '#2563eb' },
@@ -541,6 +541,16 @@ async function renderOverview() {
     ${overdue ? `<div class="card" style="border-color:#fecaca;background:#fef2f2"><strong style="color:var(--danger)">⏰ ${overdue} Termin${overdue === 1 ? '' : 'e'} überfällig</strong></div>` : ''}
     ${dueSection(cats, reminders, entries)}
     ${dueItems.some((i) => daysUntil(i.date) >= 0) ? `<button class="btn small secondary" style="margin-top:10px" onclick="exportICS()">📅 Anstehende Termine in den Handy-Kalender übertragen</button>` : ''}
+    ${!isStandalone() && installPrompt ? `
+      <div class="card" style="text-align:center">
+        <strong>📲 KittenNotebook installieren</strong>
+        <p class="muted">Dann öffnet sich die App wie eine echte App – ohne Browser-Leiste und offline.</p>
+        <button class="btn" onclick="installApp()">📲 Jetzt installieren</button>
+      </div>` : (!isStandalone() && isiOS() ? `
+      <div class="card" style="text-align:center">
+        <strong>📲 Auf dem iPhone installieren</strong>
+        <p class="muted">Tippe in Safari unten auf das <strong>Teilen</strong>-Symbol (Quadrat mit Pfeil) und wähle <strong>„Zum Home-Bildschirm"</strong>.</p>
+      </div>` : '')}
     <p class="muted" style="text-align:center;margin-top:20px">KittenNotebook · Version ${APP_VERSION}<br>🐾 Deine Daten bleiben auf deinem Gerät – bitte regelmäßig unter „Sicherung" exportieren.</p>
   `;
 }
@@ -1391,6 +1401,29 @@ async function render() {
   window.scrollTo(0, 0);
 }
 
+let installPrompt = null;
+function isStandalone() {
+  return !!(window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || !!navigator.standalone;
+}
+function isiOS() {
+  return /iPhone|iPad|iPod/i.test((navigator && navigator.userAgent) || '');
+}
+function installApp() {
+  if (!installPrompt) return;
+  const p = installPrompt;
+  installPrompt = null;
+  p.prompt();
+  p.userChoice.then(() => render());
+}
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  installPrompt = e;
+  if (state.view === 'overview') render();
+});
+window.addEventListener('appinstalled', () => {
+  installPrompt = null;
+  if (state.view === 'overview') render();
+});
 async function main() {
   db = await openDb();
   await migrateReminders();
