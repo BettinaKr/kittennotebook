@@ -179,7 +179,7 @@
 <script>
 'use strict';
 
-const APP_VERSION = '21';
+const APP_VERSION = '22';
 
 const TYPES = {
   impfung:    { label: 'Impfung',        icon: '💉', color: '#2563eb' },
@@ -551,6 +551,9 @@ async function renderOverview() {
         <strong>📲 Auf dem iPhone installieren</strong>
         <p class="muted">Tippe in Safari unten auf das <strong>Teilen</strong>-Symbol (Quadrat mit Pfeil) und wähle <strong>„Zum Home-Bildschirm"</strong>.</p>
       </div>` : '')}
+    <div style="text-align:center;margin-top:12px">
+      <button class="btn small secondary" onclick="shareApp()">📤 App weitergeben</button>
+    </div>
     <p class="muted" style="text-align:center;margin-top:20px">KittenNotebook · Version ${APP_VERSION}<br>🐾 Deine Daten bleiben auf deinem Gerät – bitte regelmäßig unter „Sicherung" exportieren.</p>
   `;
 }
@@ -1424,6 +1427,19 @@ window.addEventListener('appinstalled', () => {
   installPrompt = null;
   if (state.view === 'overview') render();
 });
+async function shareApp() {
+  const url = location.href;
+  if (navigator.share) {
+    try { await navigator.share({ title: 'KittenNotebook', text: 'KittenNotebook – dein Tier-Tagebuch (kostenlos, offline):', url }); } catch (e) {}
+    return;
+  }
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    await navigator.clipboard.writeText(url);
+    infoBox('App-Link kopiert: ' + url);
+    return;
+  }
+  infoBox('App-Link: ' + url);
+}
 async function main() {
   db = await openDb();
   await migrateReminders();
