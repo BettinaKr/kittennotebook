@@ -1,4 +1,4 @@
-const CACHE = 'kittennotebook-v22';
+const CACHE = 'kittennotebook-v23';
 const ASSETS = [
   './',
   './index.html',

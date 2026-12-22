@@ -179,7 +179,7 @@
 <script>
 'use strict';
 
-const APP_VERSION = '22';
+const APP_VERSION = '23';
 
 const TYPES = {
   impfung:    { label: 'Impfung',        icon: '💉', color: '#2563eb' },
@@ -997,6 +997,13 @@ function infoBox(message) {
       <button class="btn" style="margin-top:0" id="modal-ok">OK</button>
     </div>`);
 }
+function updateBox() {
+  return showModal(`<p>🐾 Eine neue Version von KittenNotebook ist bereit.</p>
+    <div class="btnrow" style="margin-top:16px">
+      <button class="btn secondary" style="margin-top:0" id="modal-cancel">Später</button>
+      <button class="btn" style="margin-top:0" id="modal-ok">Jetzt neu laden</button>
+    </div>`);
+}
 function openReminderForm(catId, reminderId) {
   state.view = 'reminderForm';
   state.catId = catId;
@@ -1448,7 +1455,17 @@ async function main() {
 main();
 
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-  navigator.serviceWorker.register('./sw.js').catch(() => {});
+  navigator.serviceWorker.register('./sw.js').then((reg) => {
+    reg.addEventListener('updatefound', () => {
+      const sw = reg.installing;
+      if (!sw) return;
+      sw.addEventListener('statechange', () => {
+        if (sw.state === 'installed' && navigator.serviceWorker.controller) {
+          updateBox().then((ok) => { if (ok) location.reload(); });
+        }
+      });
+    });
+  }).catch(() => {});
 }
 </script>
 </body>
