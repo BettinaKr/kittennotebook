@@ -1,4 +1,4 @@
-const CACHE = 'kittennotebook-v25';
+const CACHE = 'kittennotebook-v26';
 const ASSETS = [
   './',
   './index.html',
@@ -28,7 +28,7 @@ self.addEventListener('fetch', (event) => {
 
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request).then((response) => {
+      fetch(request, { cache: 'no-cache' }).then((response) => {
         const copy = response.clone();
         caches.open(CACHE).then((cache) => cache.put('./index.html', copy));
         return response;
