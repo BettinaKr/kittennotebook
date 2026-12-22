@@ -7,6 +7,26 @@ und Dokumente (z. B. Impfpass-Fotos).
 **Alle Daten liegen ausschließlich lokal auf dem eigenen Gerät** (IndexedDB im Browser) –
 kein Server, keine Cloud, keine Kosten. Erinnerungen erscheinen als fällige Termine in der App.
 
+## 📲 Installation auf dem Handy (für Nutzer)
+
+Am schnellsten: QR-Code scannen oder den Link öffnen –
+**https://bettinakr.github.io/kittennotebook/**
+
+![QR-Code zur App](qr-code.svg)
+
+**Android (Chrome):**
+1. Link öffnen (oder QR-Code scannen)
+2. Auf der Startseite auf **„📲 Jetzt installieren"** tippen
+3. Im Dialog **„Installieren"** bestätigen – fertig, die App liegt auf dem Startbildschirm
+
+**iPhone (Safari):**
+1. Link öffnen (oder QR-Code scannen)
+2. Unten auf das **Teilen**-Symbol tippen (Quadrat mit Pfeil nach oben)
+3. **„Zum Home-Bildschirm"** wählen → **„Hinzufügen"** – fertig
+
+Die App funktioniert danach auch ohne Internetverbindung. Alle Daten bleiben
+auf dem eigenen Gerät.
+
 ## Einrichtung auf dem Android-Smartphone
 
 ### Variante A: GitHub Pages (empfohlen, app-ähnlich)
