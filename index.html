@@ -179,7 +179,7 @@
 <script>
 'use strict';
 
-const APP_VERSION = '24';
+const APP_VERSION = '25';
 
 const TYPES = {
   impfung:    { label: 'Impfung',        icon: '💉', color: '#2563eb' },
@@ -239,6 +239,24 @@ function todayStr() {
 function parseDate(s) {
   const [y, m, d] = String(s).split('-').map(Number);
   return new Date(y, m - 1, d);
+}
+function cmpText(a, b) {
+  return String(a || '').localeCompare(String(b || ''));
+}
+function isValidDate(s) {
+  const d = parseDate(s);
+  return !!s && !Number.isNaN(d.getTime());
+}
+function parseGewicht(raw) {
+  const v = parseFloat(String(raw || '').trim().replace(',', '.'));
+  if (!isFinite(v) || v <= 0) return null;
+  return Math.round(v * 100) / 100;
+}
+async function loadData() {
+  const [cats, entries, files, reminders] = await Promise.all([
+    dbGetAll('cats'), dbGetAll('entries'), dbGetAll('files'), dbGetAll('reminders')
+  ]);
+  return { cats, entries, files, reminders };
 }
 function fmtDate(s) {
   if (!s) return '';
@@ -463,15 +481,15 @@ function collectDueItems(cats, reminders, entries) {
   const catById = new Map(cats.map((c) => [c.id, c]));
   const items = [];
   for (const r of reminders) {
-    if (!catById.has(r.catId)) continue;
+    if (!catById.has(r.catId) || !isValidDate(r.datum)) continue;
     items.push({ cat: catById.get(r.catId), entry: r, date: r.datum, isRem: true });
   }
   for (const e of entries) {
-    if (e.typ === 'termin' && catById.has(e.catId)) {
+    if (e.typ === 'termin' && isValidDate(e.datum) && catById.has(e.catId)) {
       items.push({ cat: catById.get(e.catId), entry: e, date: e.datum, isRem: false });
     }
   }
-  items.sort((a, b) => a.date.localeCompare(b.date) || a.cat.name.localeCompare(b.cat.name));
+  items.sort((a, b) => cmpText(a.date, b.date) || cmpText(a.cat.name, b.cat.name));
   return items;
 }
 function dueSection(cats, reminders, entries) {
@@ -514,7 +532,7 @@ function dueSection(cats, reminders, entries) {
 }
 
 async function renderOverview() {
-  const [cats, entries, reminders] = await Promise.all([dbGetAll('cats'), dbGetAll('entries'), dbGetAll('reminders')]);
+  const { cats, entries, reminders } = await loadData();
   setHeader('KittenNotebook', false);
   setNavActive('overview');
   if (!cats.length) {
@@ -526,7 +544,7 @@ async function renderOverview() {
   }
   const dueItems = collectDueItems(cats, reminders, entries);
   const overdue = dueItems.filter((i) => daysUntil(i.date) < 0).length;
-  const catsSorted = cats.slice().sort((a, b) => a.name.localeCompare(b.name));
+  const catsSorted = cats.slice().sort((a, b) => cmpText(a.name, b.name));
   const counts = new Map();
   for (const e of entries) counts.set(e.catId, (counts.get(e.catId) || 0) + 1);
   return `
@@ -582,7 +600,7 @@ function catRow(c, count) {
 }
 
 async function renderCats() {
-  const [cats, entries] = await Promise.all([dbGetAll('cats'), dbGetAll('entries')]);
+  const { cats, entries } = await loadData();
   setHeader('Tiere', false);
   setNavActive('cats');
   if (!cats.length) {
@@ -592,7 +610,7 @@ async function renderCats() {
       <button class="btn" onclick="openCatForm()">Tier anlegen</button>
     </div>`;
   }
-  cats.sort((a, b) => a.name.localeCompare(b.name));
+  cats.sort((a, b) => cmpText(a.name, b.name));
   const counts = new Map();
   for (const e of entries) counts.set(e.catId, (counts.get(e.catId) || 0) + 1);
   return cats.map((c) => catRow(c, counts.get(c.id) || 0)).join('') +
@@ -633,16 +651,16 @@ function weightChart(points) {
 async function renderCatDetail() {
   const cat = await dbGet('cats', state.catId);
   if (!cat) { state.view = 'cats'; return renderCats(); }
-  setHeader(cat.name, true);
+  setHeader(String(cat.name || 'Tier'), true);
   setNavActive('cats');
-  const entries = (await dbByIndex('entries', 'catId', cat.id)).sort((a, b) => b.datum.localeCompare(a.datum));
+  const entries = (await dbByIndex('entries', 'catId', cat.id)).sort((a, b) => cmpText(b.datum, a.datum));
   let avatar;
   if (isBlob(cat.foto)) {
     avatar = `<img class="avatar" src="${blobUrl(cat.foto)}" alt="${esc(cat.name)}">`;
   } else {
-    avatar = `<div class="avatar initial" style="background:${avatarColor(cat.name)};width:72px;height:72px">${esc(cat.name.trim().charAt(0).toUpperCase() || '?')}</div>`;
+    avatar = `<div class="avatar initial" style="background:${avatarColor(cat.name)};width:72px;height:72px">${esc(String(cat.name || '?').trim().charAt(0).toUpperCase() || '?')}</div>`;
   }
-  const weightEntries = entries.filter((e) => e.typ === 'gewicht').sort((a, b) => a.datum.localeCompare(b.datum));
+  const weightEntries = entries.filter((e) => e.typ === 'gewicht').sort((a, b) => cmpText(a.datum, b.datum));
   const filter = state.timelineFilter || 'alle';
   const others = entries.filter((e) => e.typ !== 'gewicht' && (filter === 'alle' || e.typ === filter));
 
@@ -655,7 +673,7 @@ async function renderCatDetail() {
   }).join('');
 
   const futureTermins = others.filter((e) => e.typ === 'termin' && daysUntil(e.datum) >= 0)
-    .sort((a, b) => a.datum.localeCompare(b.datum));
+    .sort((a, b) => cmpText(a.datum, b.datum));
   const pastOthers = others.filter((e) => !(e.typ === 'termin' && daysUntil(e.datum) >= 0));
   const timeline = pastOthers.length ? pastOthers.map((e) => {
     const t = TYPES[e.typ] || TYPES.sonstiges;
@@ -684,11 +702,11 @@ async function renderCatDetail() {
     <button class="btn secondary" onclick="openEntryForm('${cat.id}', null, 'gewicht')">⚖️ Gewicht eintragen</button>
   ` : '';
 
-  const catReminders = (await dbByIndex('reminders', 'catId', cat.id)).sort((a, b) => a.datum.localeCompare(b.datum));
+  const catReminders = (await dbByIndex('reminders', 'catId', cat.id)).sort((a, b) => cmpText(a.datum, b.datum));
   const reminderItems = [
     ...catReminders.map((r) => ({ id: r.id, datum: r.datum, typ: r.typ, titel: r.titel, isRem: true })),
     ...futureTermins.map((e) => ({ id: e.id, datum: e.datum, typ: e.typ, titel: e.titel, isRem: false }))
-  ].sort((a, b) => a.datum.localeCompare(b.datum));
+  ].sort((a, b) => cmpText(a.datum, b.datum));
   const reminderRows = reminderItems.map((r) => {
     const t = TYPES[r.typ] || TYPES.sonstiges;
     const overdue = daysUntil(r.datum) < 0;
@@ -742,7 +760,7 @@ async function renderEntryDetail() {
   setHeader((cat ? cat.name : '') + ' · ' + (TYPES[entry.typ] || TYPES.sonstiges).label, true);
   setNavActive('cats');
   const t = TYPES[entry.typ] || TYPES.sonstiges;
-  const files = (await dbByIndex('files', 'entryId', entry.id)).sort((a, b) => a.name.localeCompare(b.name));
+  const files = (await dbByIndex('files', 'entryId', entry.id)).sort((a, b) => cmpText(a.name, b.name));
   const previews = files.map((f) => {
     const url = blobUrl(f.blob);
     if (f.mime && f.mime.startsWith('image/')) {
@@ -774,7 +792,7 @@ async function renderEntryDetail() {
 }
 
 async function renderEntryForm() {
-  const cats = (await dbGetAll('cats')).sort((a, b) => a.name.localeCompare(b.name));
+  const cats = (await dbGetAll('cats')).sort((a, b) => cmpText(a.name, b.name));
   if (!cats.length) {
     setHeader('Eintrag hinzufügen', true);
     setNavActive('cats');
@@ -890,18 +908,15 @@ async function saveEntry(event) {
   if (!catId || !datum) { infoBox('Bitte Tier und Datum angeben.'); return; }
   let gewicht = null;
   if (typ === 'gewicht') {
-    const raw = String(document.getElementById('f-gewicht').value || '').trim().replace(',', '.');
-    gewicht = parseFloat(raw);
-    if (!isFinite(gewicht) || gewicht <= 0) { infoBox('Bitte ein gültiges Gewicht in kg angeben.'); return; }
-    gewicht = Math.round(gewicht * 100) / 100;
+    gewicht = parseGewicht(document.getElementById('f-gewicht').value);
+    if (gewicht === null) { infoBox('Bitte ein gültiges Gewicht in kg angeben.'); return; }
   }
   let terminGewicht = null;
   if (typ !== 'gewicht') {
-    const rawW = String(document.getElementById('f-gewicht-opt').value || '').trim().replace(',', '.');
-    if (rawW) {
-      terminGewicht = parseFloat(rawW);
-      if (!isFinite(terminGewicht) || terminGewicht <= 0) { infoBox('Bitte ein gültiges Gewicht angeben – oder das Feld leer lassen.'); return; }
-      terminGewicht = Math.round(terminGewicht * 100) / 100;
+    const rawW = document.getElementById('f-gewicht-opt').value;
+    if (String(rawW || '').trim()) {
+      terminGewicht = parseGewicht(rawW);
+      if (terminGewicht === null) { infoBox('Bitte ein gültiges Gewicht angeben – oder das Feld leer lassen.'); return; }
     }
   }
   const entry = {
@@ -1189,9 +1204,7 @@ async function deleteCat(catId) {
 async function renderBackup() {
   setHeader('Sicherung', false);
   setNavActive('backup');
-  const [cats, entries, files] = await Promise.all([
-    dbGetAll('cats'), dbGetAll('entries'), dbGetAll('files')
-  ]);
+  const { cats, entries, files } = await loadData();
   let storage = '';
   if (navigator.storage && navigator.storage.estimate) {
     try {
@@ -1455,6 +1468,15 @@ async function main() {
 }
 main();
 
+let lastRuntimeErrorAt = 0;
+function showRuntimeError() {
+  const now = Date.now();
+  if (now - lastRuntimeErrorAt < 3000) return;
+  lastRuntimeErrorAt = now;
+  infoBox('Ups, da ist etwas schiefgelaufen. Bitte noch einmal versuchen.');
+}
+window.addEventListener('unhandledrejection', () => showRuntimeError());
+window.addEventListener('error', () => showRuntimeError());
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
   navigator.serviceWorker.register('./sw.js').then((reg) => {
     reg.addEventListener('updatefound', () => {
