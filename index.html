@@ -179,7 +179,7 @@
 <script>
 'use strict';
 
-const APP_VERSION = '23';
+const APP_VERSION = '24';
 
 const TYPES = {
   impfung:    { label: 'Impfung',        icon: '💉', color: '#2563eb' },
@@ -1378,7 +1378,8 @@ async function onImportFile(input) {
     }
   }
   await migrateReminders();
-  await infoBox(`Sicherung eingespielt: ${payload.cats.length} Tiere, ${payload.entries.length} Einträge.`);
+  const remCount = Array.isArray(payload.reminders) ? payload.reminders.length : 0;
+  await infoBox(`Sicherung eingespielt: ${payload.cats.length} Tiere, ${payload.entries.length} Einträge, ${remCount} Erinnerungen.`);
   nav('overview');
 }
 
