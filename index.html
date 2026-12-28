@@ -179,7 +179,7 @@
 <script>
 'use strict';
 
-const APP_VERSION = '29';
+const APP_VERSION = '30';
 
 const TYPES = {
   impfung:    { label: 'Impfung',        icon: '💉', color: '#2563eb' },
@@ -206,6 +206,7 @@ const SPECIES = {
 const speciesOf = (c) => SPECIES[c.tierart] || SPECIES.katze;
 const AVATAR_COLORS = ['#0f766e', '#7c3aed', '#d97706', '#2563eb', '#db2777', '#059669', '#dc2626'];
 
+let kalorienKontext = null;
 const state = {
   view: 'overview',
   catId: null,
@@ -259,6 +260,75 @@ function parseGewicht(raw) {
   if (!isFinite(v) || v <= 0) return null;
   return Math.round(v * 100) / 100;
 }
+function alterJahre(geburtstag) {
+  if (!geburtstag) return null;
+  const b = parseDate(geburtstag);
+  if (Number.isNaN(b.getTime())) return null;
+  return (Date.now() - b.getTime()) / (365.25 * 24 * 3600 * 1000);
+}
+function kalorienFaktor(alterJ, kastriert, freigaenger) {
+  if (alterJ != null && alterJ < 1) return 2.5;
+  let f = alterJ != null && alterJ >= 12 ? (kastriert ? 1.1 : 1.3) : (kastriert ? 1.2 : 1.4);
+  if (freigaenger) f += 0.2;
+  return Math.round(f * 100) / 100;
+}
+function letzteGewichte(cats, entries) {
+  const map = new Map();
+  for (const e of entries) {
+    if (e.typ !== 'gewicht' || !isFinite(e.gewicht) || e.gewicht <= 0) continue;
+    const cur = map.get(e.catId);
+    if (!cur || cmpText(e.datum, cur.datum) > 0) map.set(e.catId, e);
+  }
+  return map;
+}
+function kalorienProKatze(cats, entries) {
+  const gew = letzteGewichte(cats, entries);
+  const map = new Map();
+  for (const c of cats) {
+    const w = gew.get(c.id);
+    if (!w) continue;
+    const b = kalorienBedarf(c, w.gewicht);
+    if (b) map.set(c.id, b.total);
+  }
+  return map;
+}
+function kalorienBedarf(cat, gewicht) {
+  if (!gewicht || gewicht <= 0) return null;
+  const rer = 70 * Math.pow(gewicht, 0.75);
+  const faktor = cat.faktorManuell != null && isFinite(cat.faktorManuell) && cat.faktorManuell > 0
+    ? cat.faktorManuell
+    : kalorienFaktor(alterJahre(cat.geburtstag), cat.kastriert, cat.freigaenger);
+  const mer = rer * faktor;
+  return { rer, faktor, mer, total: mer + (cat.bewegungKcal || 0) };
+}
+function kalorienErgebnisHtml(cat, gewicht, inp) {
+  if (!gewicht) {
+    return `<div class="card empty">Bitte zuerst ein Gewicht eintragen – dann kann der Bedarf berechnet werden.</div>`;
+  }
+  const rer = 70 * Math.pow(gewicht, 0.75);
+  const faktor = inp.faktorManuell != null ? inp.faktorManuell : kalorienFaktor(alterJahre(cat.geburtstag), inp.kastriert, inp.freigaenger);
+  const mer = rer * faktor;
+  const gesamt = mer + inp.bewegung;
+  const rows = [
+    `<div><span>Ruhebedarf (RER)</span><strong>${Math.round(rer)} kcal</strong></div>`,
+    `<div><span>Faktor${inp.faktorManuell != null ? ' (manuell gesetzt)' : ''}</span><strong>${String(faktor).replace('.', ',')}</strong></div>`,
+    `<div><span>Grundbedarf (MER)</span><strong>${Math.round(mer)} kcal</strong></div>`
+  ];
+  if (inp.bewegung) rows.push(`<div><span>+ Zusätzliche Bewegung</span><strong>${Math.round(inp.bewegung)} kcal</strong></div>`);
+  rows.push(`<div><span>Gesamtbedarf pro Tag</span><strong>≈ ${Math.round(gesamt)} kcal</strong></div>`);
+  if (inp.futterkcal && inp.menge) {
+    const gefuettert = inp.menge * inp.futterkcal / 100;
+    const diff = Math.round(gefuettert - gesamt);
+    rows.push(`<div><span>Gefüttert</span><strong>${Math.round(gefuettert)} kcal</strong></div>`);
+    rows.push(`<div><span>${diff > 0 ? 'Überschuss' : diff < 0 ? 'Zu wenig' : 'Passt'}</span><strong style="color:${diff > 0 ? 'var(--warn)' : diff < 0 ? 'var(--danger)' : 'var(--text)'}">${diff > 0 ? '+' : ''}${diff} kcal</strong></div>`);
+  }
+  if (inp.futterkcal) {
+    rows.push(`<div><span>Empfohlene Menge</span><strong>≈ ${Math.round(gesamt / inp.futterkcal * 100 / 5) * 5} g/Tag</strong></div>`);
+  }
+  return `<div class="card weightlist">${rows.join('')}</div>
+    <p class="muted" style="margin:6px 2px 0;font-size:0.8rem">Formel: RER = 70 × Gewicht<sup>0,75</sup>, Faktor je nach Alter, Kastration und Freigang. Richtwerte – bei Krankheit oder Gewichtsänderung bitte mit der Tierarztpraxis abstimmen.</p>`;
+}
+
 async function loadData() {
   const [cats, entries, files, reminders] = await Promise.all([
     dbGetAll('cats'), dbGetAll('entries'), dbGetAll('files'), dbGetAll('reminders')
@@ -405,6 +475,83 @@ function back() {
   }
   render();
 }
+function openKalorien(catId) {
+  state.view = 'kalorien';
+  state.catId = catId;
+  state.returnTo = { view: 'catDetail', catId };
+  render();
+}
+
+async function renderKalorien() {
+  const cat = await dbGet('cats', state.catId);
+  if (!cat) {
+    state.view = 'cats';
+    return renderCats();
+  }
+  setHeader('🍽️ ' + String(cat.name || 'Katze'), true);
+  setNavActive('cats');
+  const gewichtEntry = (await dbByIndex('entries', 'catId', cat.id))
+    .filter((e) => e.typ === 'gewicht' && isFinite(e.gewicht) && e.gewicht > 0)
+    .sort((a, b) => cmpText(b.datum, a.datum))[0];
+  kalorienKontext = { cat, gewicht: gewichtEntry ? gewichtEntry.gewicht : null, gewichtDatum: gewichtEntry ? gewichtEntry.datum : null };
+  const alter = ageText(cat.geburtstag);
+  return `
+    <div class="card">
+      <div class="row"><strong>Gewicht (automatisch)</strong> <span class="muted">${kalorienKontext.gewicht != null ? `${String(kalorienKontext.gewicht).replace('.', ',')} kg (${fmtDate(kalorienKontext.gewichtDatum)})` : 'Noch kein Gewicht eingetragen'}</span></div>
+      ${alter ? `<div class="row"><strong>Alter</strong> <span class="muted">${esc(alter)}</span></div>` : ''}
+      <div class="field"><label><input type="checkbox" id="k-kastriert" ${cat.kastriert ? 'checked' : ''} onchange="updateKalorien()"> Kastriert / sterilisiert</label></div>
+      <div class="field"><label><input type="checkbox" id="k-freigaenger" ${cat.freigaenger ? 'checked' : ''} onchange="updateKalorien()"> Freigänger</label></div>
+      <div class="field">
+        <label for="k-faktor">Faktor überschreiben <span class="muted">(optional, sonst automatisch)</span></label>
+        <input id="k-faktor" type="number" inputmode="decimal" min="0" step="0.05" placeholder="automatisch" value="${cat.faktorManuell != null ? cat.faktorManuell : ''}" oninput="updateKalorien()">
+      </div>
+      <div class="field">
+        <label for="k-bewegung">Zusätzliche Bewegung (kcal pro Tag)</label>
+        <input id="k-bewegung" type="number" inputmode="numeric" min="0" step="1" placeholder="z. B. 30" value="${cat.bewegungKcal != null ? cat.bewegungKcal : ''}" oninput="updateKalorien()">
+      </div>
+      <div class="field">
+        <label for="k-futterkcal">Futter – Kalorien (kcal pro 100 g)</label>
+        <input id="k-futterkcal" type="number" inputmode="decimal" min="0" step="0.1" placeholder="z. B. 380" value="${cat.kcalFutter != null ? cat.kcalFutter : ''}" oninput="updateKalorien()">
+      </div>
+      <div class="field">
+        <label for="k-menge">Gefütterte Menge (g pro Tag)</label>
+        <input id="k-menge" type="number" inputmode="numeric" min="0" step="1" placeholder="z. B. 60" value="${cat.futterMenge != null ? cat.futterMenge : ''}" oninput="updateKalorien()">
+      </div>
+      <button class="btn" type="button" onclick="saveKalorien()">💾 Speichern</button>
+    </div>
+    <div id="kalorien-ergebnis"></div>`;
+}
+
+function updateKalorien() {
+  const box = document.getElementById('kalorien-ergebnis');
+  if (!box || !kalorienKontext) return;
+  const { cat, gewicht } = kalorienKontext;
+  const inp = {
+    kastriert: document.getElementById('k-kastriert').checked,
+    freigaenger: document.getElementById('k-freigaenger').checked,
+    faktorManuell: parseGewicht(document.getElementById('k-faktor').value),
+    bewegung: parseGewicht(document.getElementById('k-bewegung').value) || 0,
+    futterkcal: parseGewicht(document.getElementById('k-futterkcal').value),
+    menge: parseGewicht(document.getElementById('k-menge').value)
+  };
+  box.innerHTML = kalorienErgebnisHtml(cat, gewicht, inp);
+}
+
+async function saveKalorien() {
+  const cat = await dbGet('cats', state.catId);
+  if (!cat) return;
+  cat.kastriert = document.getElementById('k-kastriert').checked;
+  cat.freigaenger = document.getElementById('k-freigaenger').checked;
+  cat.faktorManuell = parseGewicht(document.getElementById('k-faktor').value);
+  cat.bewegungKcal = parseGewicht(document.getElementById('k-bewegung').value);
+  cat.kcalFutter = parseGewicht(document.getElementById('k-futterkcal').value);
+  cat.futterMenge = parseGewicht(document.getElementById('k-menge').value);
+  await dbPut('cats', cat);
+  kalorienKontext.cat = cat;
+  await infoBox('Kalorien-Einstellungen gespeichert.');
+  updateKalorien();
+}
+
 function openCat(id) {
   state.view = 'catDetail';
   state.catId = id;
@@ -554,10 +701,11 @@ async function renderOverview() {
   const catsSorted = cats.slice().sort((a, b) => cmpText(a.name, b.name));
   const counts = new Map();
   for (const e of entries) counts.set(e.catId, (counts.get(e.catId) || 0) + 1);
+  const kcalMap = kalorienProKatze(cats, entries);
   return `
     <p class="muted" style="margin:2px 2px 10px">${new Date().toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>
     <div class="section-title">Meine Tiere</div>
-    ${catsSorted.map((c) => catRow(c, counts.get(c.id) || 0)).join('')}
+    ${catsSorted.map((c) => catRow(c, counts.get(c.id) || 0, kcalMap.get(c.id))).join('')}
     <div style="display:flex;gap:8px">
       <button class="btn small secondary" style="flex:1" onclick="openCatForm()">＋ Tier anlegen</button>
       <button class="btn small secondary" style="flex:1" onclick="openEntryForm(null, null, 'termin')">📅 Termin anlegen</button>
@@ -583,7 +731,7 @@ async function renderOverview() {
   `;
 }
 
-function catRow(c, count) {
+function catRow(c, count, kcal) {
   let avatar;
   if (isBlob(c.foto)) {
     avatar = `<img class="avatar" src="${blobUrl(c.foto)}" alt="${esc(c.name)}">`;
@@ -596,6 +744,7 @@ function catRow(c, count) {
   if (c.tierart && c.tierart !== 'katze') parts.push(`${sp.icon} ${esc(sp.label)}`);
   if (age) parts.push(esc(age));
   if (count != null) parts.push(`${count} ${count === 1 ? 'Eintrag' : 'Einträge'}`);
+  if (kcal != null) parts.push(`🍽️ ≈ ${Math.round(kcal)} kcal/Tag`);
   return `<div class="cat-row" onclick="openCat('${c.id}')">
     ${avatar}
     <div class="info">
@@ -620,7 +769,8 @@ async function renderCats() {
   cats.sort((a, b) => cmpText(a.name, b.name));
   const counts = new Map();
   for (const e of entries) counts.set(e.catId, (counts.get(e.catId) || 0) + 1);
-  return cats.map((c) => catRow(c, counts.get(c.id) || 0)).join('') +
+  const kcalMap = kalorienProKatze(cats, entries);
+  return cats.map((c) => catRow(c, counts.get(c.id) || 0, kcalMap.get(c.id))).join('') +
     `<button class="btn secondary" onclick="openCatForm()">＋ Tier anlegen</button>`;
 }
 
@@ -775,6 +925,7 @@ async function renderCatDetail() {
     ${cat.notizen ? `<div class="card"><div class="muted" style="white-space:pre-wrap">${esc(cat.notizen)}</div></div>` : ''}
     <div class="btnrow">
       <button class="btn" style="margin-top:0" onclick="openEntryForm('${cat.id}')">＋ Eintrag hinzufügen</button>
+      <button class="btn secondary" style="margin-top:0" onclick="openKalorien('${cat.id}')">🍽️ Kalorienbedarf</button>
     </div>
     <div class="section-title">Impfungen, Entwurmungen &amp; Besuche</div>
     <div class="filterrow">${filterChips}</div>
@@ -1473,6 +1624,7 @@ async function render() {
       case 'overview': app.innerHTML = await renderOverview(); break;
       case 'cats': app.innerHTML = await renderCats(); break;
       case 'catDetail': app.innerHTML = await renderCatDetail(); break;
+      case 'kalorien': app.innerHTML = await renderKalorien(); break;
       case 'catForm': app.innerHTML = await renderCatForm(); break;
       case 'entryForm': app.innerHTML = await renderEntryForm(); break;
       case 'reminderForm': app.innerHTML = await renderReminderForm(); break;
@@ -1482,6 +1634,9 @@ async function render() {
     }
   } catch (err) {
     app.innerHTML = `<div class="card" style="border-color:#fecaca"><strong>Fehler:</strong> ${esc(err && err.message || err)}</div>`;
+  }
+  if (state.view === 'kalorien') {
+    updateKalorien();
   }
   if (state.view === 'entryForm') {
     onTypeChange();
