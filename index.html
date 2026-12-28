@@ -179,7 +179,7 @@
 <script>
 'use strict';
 
-const APP_VERSION = '30';
+const APP_VERSION = '32';
 
 const TYPES = {
   impfung:    { label: 'Impfung',        icon: '💉', color: '#2563eb' },
@@ -214,6 +214,7 @@ const state = {
   entryPresetType: null,
   entryPresetTitel: null,
   convertReminderId: null,
+  reminderId: null,
   timelineFilter: 'alle',
   returnTo: null,
   pendingFiles: [],
@@ -267,12 +268,13 @@ function alterJahre(geburtstag) {
   return (Date.now() - b.getTime()) / (365.25 * 24 * 3600 * 1000);
 }
 function kalorienFaktor(alterJ, kastriert, freigaenger) {
-  if (alterJ != null && alterJ < 1) return 2.5;
-  let f = alterJ != null && alterJ >= 12 ? (kastriert ? 1.1 : 1.3) : (kastriert ? 1.2 : 1.4);
-  if (freigaenger) f += 0.2;
-  return Math.round(f * 100) / 100;
+  if (alterJ != null && alterJ < 1 / 3) return 225;
+  if (alterJ != null && alterJ < 0.75) return 188;
+  if (alterJ != null && alterJ < 1) return 150;
+  if (kastriert) return freigaenger ? 87.5 : 75;
+  return 100;
 }
-function letzteGewichte(cats, entries) {
+function letzteGewichte(entries) {
   const map = new Map();
   for (const e of entries) {
     if (e.typ !== 'gewicht' || !isFinite(e.gewicht) || e.gewicht <= 0) continue;
@@ -282,7 +284,7 @@ function letzteGewichte(cats, entries) {
   return map;
 }
 function kalorienProKatze(cats, entries) {
-  const gew = letzteGewichte(cats, entries);
+  const gew = letzteGewichte(entries);
   const map = new Map();
   for (const c of cats) {
     const w = gew.get(c.id);
@@ -294,39 +296,45 @@ function kalorienProKatze(cats, entries) {
 }
 function kalorienBedarf(cat, gewicht) {
   if (!gewicht || gewicht <= 0) return null;
-  const rer = 70 * Math.pow(gewicht, 0.75);
   const faktor = cat.faktorManuell != null && isFinite(cat.faktorManuell) && cat.faktorManuell > 0
     ? cat.faktorManuell
     : kalorienFaktor(alterJahre(cat.geburtstag), cat.kastriert, cat.freigaenger);
-  const mer = rer * faktor;
-  return { rer, faktor, mer, total: mer + (cat.bewegungKcal || 0) };
+  const basis = faktor * Math.pow(gewicht, 0.67);
+  return { faktor, basis, total: basis + (cat.bewegungKcal || 0) };
 }
-function kalorienErgebnisHtml(cat, gewicht, inp) {
+function kalorienErgebnisHtml(cat, gewicht, edit) {
   if (!gewicht) {
     return `<div class="card empty">Bitte zuerst ein Gewicht eintragen – dann kann der Bedarf berechnet werden.</div>`;
   }
-  const rer = 70 * Math.pow(gewicht, 0.75);
-  const faktor = inp.faktorManuell != null ? inp.faktorManuell : kalorienFaktor(alterJahre(cat.geburtstag), inp.kastriert, inp.freigaenger);
-  const mer = rer * faktor;
-  const gesamt = mer + inp.bewegung;
+  const faktor = edit.faktorManuell != null ? edit.faktorManuell : kalorienFaktor(alterJahre(cat.geburtstag), edit.kastriert, edit.freigaenger);
+  const basis = faktor * Math.pow(gewicht, 0.67);
+  const gesamt = basis + (edit.bewegung || 0);
   const rows = [
-    `<div><span>Ruhebedarf (RER)</span><strong>${Math.round(rer)} kcal</strong></div>`,
-    `<div><span>Faktor${inp.faktorManuell != null ? ' (manuell gesetzt)' : ''}</span><strong>${String(faktor).replace('.', ',')}</strong></div>`,
-    `<div><span>Grundbedarf (MER)</span><strong>${Math.round(mer)} kcal</strong></div>`
+    `<div><span>Faktor (kcal/kg<sup>0,67</sup>)${edit.faktorManuell != null ? ' – manuell gesetzt' : ''}</span><strong>${String(faktor).replace('.', ',')}</strong></div>`,
+    `<div><span>Bedarf (FEDIAF-Formel)</span><strong>${Math.round(basis)} kcal</strong></div>`
   ];
-  if (inp.bewegung) rows.push(`<div><span>+ Zusätzliche Bewegung</span><strong>${Math.round(inp.bewegung)} kcal</strong></div>`);
+  if (edit.bewegung) rows.push(`<div><span>+ Zusätzliche Bewegung</span><strong>${Math.round(edit.bewegung)} kcal</strong></div>`);
   rows.push(`<div><span>Gesamtbedarf pro Tag</span><strong>≈ ${Math.round(gesamt)} kcal</strong></div>`);
-  if (inp.futterkcal && inp.menge) {
-    const gefuettert = inp.menge * inp.futterkcal / 100;
-    const diff = Math.round(gefuettert - gesamt);
-    rows.push(`<div><span>Gefüttert</span><strong>${Math.round(gefuettert)} kcal</strong></div>`);
+  const gefMahl = edit.mahlzeiten.filter((m) => m.kcal != null && m.menge != null);
+  if (gefMahl.length) {
+    const gefKcal = gefMahl.reduce((s, m) => s + m.kcal * m.menge / 100, 0);
+    const gefGramm = gefMahl.reduce((s, m) => s + m.menge, 0);
+    const diff = Math.round(gefKcal - gesamt);
+    rows.push(`<div><span>Gefüttert (${gefMahl.length} ${gefMahl.length === 1 ? 'Mahlzeit' : 'Mahlzeiten'})</span><strong>${Math.round(gefKcal)} kcal</strong></div>`);
     rows.push(`<div><span>${diff > 0 ? 'Überschuss' : diff < 0 ? 'Zu wenig' : 'Passt'}</span><strong style="color:${diff > 0 ? 'var(--warn)' : diff < 0 ? 'var(--danger)' : 'var(--text)'}">${diff > 0 ? '+' : ''}${diff} kcal</strong></div>`);
-  }
-  if (inp.futterkcal) {
-    rows.push(`<div><span>Empfohlene Menge</span><strong>≈ ${Math.round(gesamt / inp.futterkcal * 100 / 5) * 5} g/Tag</strong></div>`);
+    if (gefGramm > 0) {
+      const gesamtG = Math.round(gesamt / gefKcal * gefGramm / 5) * 5;
+      rows.push(`<div><span>Empfohlene Menge gesamt</span><strong>≈ ${gesamtG} g/Tag</strong></div>`);
+      if (gefMahl.length > 1) {
+        gefMahl.forEach((m, i) => {
+          const g = Math.round(gesamtG * m.menge / gefGramm);
+          rows.push(`<div><span class="muted">&nbsp;&nbsp;· ${m.name ? esc(m.name) : 'Mahlzeit ' + (i + 1)}</span><strong>≈ ${g} g</strong></div>`);
+        });
+      }
+    }
   }
   return `<div class="card weightlist">${rows.join('')}</div>
-    <p class="muted" style="margin:6px 2px 0;font-size:0.8rem">Formel: RER = 70 × Gewicht<sup>0,75</sup>, Faktor je nach Alter, Kastration und Freigang. Richtwerte – bei Krankheit oder Gewichtsänderung bitte mit der Tierarztpraxis abstimmen.</p>`;
+    <p class="muted" style="margin:6px 2px 0;font-size:0.8rem">Formel nach FEDIAF: Bedarf = Faktor × Gewicht<sup>0,67</sup>; der Faktor richtet sich nach Alter, Kastration und Freigang. Richtwerte – bei Krankheit oder Gewichtsänderung bitte mit der Tierarztpraxis abstimmen.</p>`;
 }
 
 async function loadData() {
@@ -479,12 +487,14 @@ function openKalorien(catId) {
   state.view = 'kalorien';
   state.catId = catId;
   state.returnTo = { view: 'catDetail', catId };
+  kalorienKontext = null;
   render();
 }
 
 async function renderKalorien() {
   const cat = await dbGet('cats', state.catId);
   if (!cat) {
+    kalorienKontext = null;
     state.view = 'cats';
     return renderCats();
   }
@@ -493,59 +503,114 @@ async function renderKalorien() {
   const gewichtEntry = (await dbByIndex('entries', 'catId', cat.id))
     .filter((e) => e.typ === 'gewicht' && isFinite(e.gewicht) && e.gewicht > 0)
     .sort((a, b) => cmpText(b.datum, a.datum))[0];
-  kalorienKontext = { cat, gewicht: gewichtEntry ? gewichtEntry.gewicht : null, gewichtDatum: gewichtEntry ? gewichtEntry.datum : null };
+  if (!kalorienKontext || kalorienKontext.catId !== cat.id) {
+    kalorienKontext = {
+      catId: cat.id,
+      cat,
+      gewicht: gewichtEntry ? gewichtEntry.gewicht : null,
+      gewichtDatum: gewichtEntry ? gewichtEntry.datum : null,
+      edit: {
+        kastriert: !!cat.kastriert,
+        freigaenger: !!cat.freigaenger,
+        faktorManuell: cat.faktorManuell != null ? cat.faktorManuell : null,
+        bewegung: cat.bewegungKcal != null ? cat.bewegungKcal : null,
+        mahlzeiten: Array.isArray(cat.mahlzeiten) && cat.mahlzeiten.length
+          ? cat.mahlzeiten.map((m) => ({ name: m.name || '', kcal: m.kcal != null ? m.kcal : null, menge: m.menge != null ? m.menge : null }))
+          : [{ name: '', kcal: null, menge: null }]
+      }
+    };
+  } else {
+    kalorienKontext.cat = cat;
+    kalorienKontext.gewicht = gewichtEntry ? gewichtEntry.gewicht : null;
+    kalorienKontext.gewichtDatum = gewichtEntry ? gewichtEntry.datum : null;
+  }
+  const edit = kalorienKontext.edit;
   const alter = ageText(cat.geburtstag);
+  const autoFaktor = kalorienFaktor(alterJahre(cat.geburtstag), edit.kastriert, edit.freigaenger);
+  const meals = edit.mahlzeiten.map((m, i) => `
+      <div class="field" style="border:1px solid var(--border);border-radius:10px;padding:10px;margin-bottom:8px">
+        <div style="display:flex;gap:6px;align-items:center">
+          <input id="m-name-${i}" type="text" placeholder="Bezeichnung, z. B. Morgens (optional)" value="${esc(m.name)}" oninput="updateKalorien()" style="flex:1">
+          ${edit.mahlzeiten.length > 1 ? `<button type="button" class="cal-mini" onclick="removeMahlzeit(${i})" aria-label="Mahlzeit entfernen">✕</button>` : ''}
+        </div>
+        <div style="display:flex;gap:6px;margin-top:6px">
+          <input id="m-kcal-${i}" type="number" inputmode="decimal" min="0" step="0.1" placeholder="kcal / 100 g" value="${m.kcal != null ? m.kcal : ''}" oninput="updateKalorien()" style="flex:1">
+          <input id="m-men-${i}" type="number" inputmode="numeric" min="0" step="1" placeholder="Menge (g)" value="${m.menge != null ? m.menge : ''}" oninput="updateKalorien()" style="flex:1">
+        </div>
+      </div>`).join('');
   return `
     <div class="card">
       <div class="row"><strong>Gewicht (automatisch)</strong> <span class="muted">${kalorienKontext.gewicht != null ? `${String(kalorienKontext.gewicht).replace('.', ',')} kg (${fmtDate(kalorienKontext.gewichtDatum)})` : 'Noch kein Gewicht eingetragen'}</span></div>
       ${alter ? `<div class="row"><strong>Alter</strong> <span class="muted">${esc(alter)}</span></div>` : ''}
-      <div class="field"><label><input type="checkbox" id="k-kastriert" ${cat.kastriert ? 'checked' : ''} onchange="updateKalorien()"> Kastriert / sterilisiert</label></div>
-      <div class="field"><label><input type="checkbox" id="k-freigaenger" ${cat.freigaenger ? 'checked' : ''} onchange="updateKalorien()"> Freigänger</label></div>
+      <div class="field"><label><input type="checkbox" id="k-kastriert" ${edit.kastriert ? 'checked' : ''} onchange="updateKalorien()"> Kastriert / sterilisiert</label></div>
+      <div class="field"><label><input type="checkbox" id="k-freigaenger" ${edit.freigaenger ? 'checked' : ''} onchange="updateKalorien()"> Freigänger</label></div>
       <div class="field">
         <label for="k-faktor">Faktor überschreiben <span class="muted">(optional, sonst automatisch)</span></label>
-        <input id="k-faktor" type="number" inputmode="decimal" min="0" step="0.05" placeholder="automatisch" value="${cat.faktorManuell != null ? cat.faktorManuell : ''}" oninput="updateKalorien()">
+        <input id="k-faktor" type="number" inputmode="decimal" min="0" step="0.5" placeholder="automatisch (${String(autoFaktor).replace('.', ',')})" value="${edit.faktorManuell != null ? edit.faktorManuell : ''}" oninput="updateKalorien()">
+        <div class="hint">FEDIAF-Faktor in kcal pro kg<sup>0,67</sup> – z. B. 60 für eine sehr ruhige Wohnungskatze.</div>
       </div>
       <div class="field">
         <label for="k-bewegung">Zusätzliche Bewegung (kcal pro Tag)</label>
-        <input id="k-bewegung" type="number" inputmode="numeric" min="0" step="1" placeholder="z. B. 30" value="${cat.bewegungKcal != null ? cat.bewegungKcal : ''}" oninput="updateKalorien()">
+        <input id="k-bewegung" type="number" inputmode="numeric" min="0" step="1" placeholder="z. B. 30" value="${edit.bewegung != null ? edit.bewegung : ''}" oninput="updateKalorien()">
       </div>
       <div class="field">
-        <label for="k-futterkcal">Futter – Kalorien (kcal pro 100 g)</label>
-        <input id="k-futterkcal" type="number" inputmode="decimal" min="0" step="0.1" placeholder="z. B. 380" value="${cat.kcalFutter != null ? cat.kcalFutter : ''}" oninput="updateKalorien()">
-      </div>
-      <div class="field">
-        <label for="k-menge">Gefütterte Menge (g pro Tag)</label>
-        <input id="k-menge" type="number" inputmode="numeric" min="0" step="1" placeholder="z. B. 60" value="${cat.futterMenge != null ? cat.futterMenge : ''}" oninput="updateKalorien()">
+        <label>Mahlzeiten (Futter &amp; Menge pro Tag)</label>
+        ${meals}
+        <button class="btn small secondary" type="button" onclick="addMahlzeit()">＋ Mahlzeit hinzufügen</button>
       </div>
       <button class="btn" type="button" onclick="saveKalorien()">💾 Speichern</button>
     </div>
     <div id="kalorien-ergebnis"></div>`;
 }
 
+function readKalorienForm() {
+  if (!kalorienKontext) return;
+  const el = (id) => document.getElementById(id);
+  const edit = kalorienKontext.edit;
+  edit.kastriert = !!el('k-kastriert')?.checked;
+  edit.freigaenger = !!el('k-freigaenger')?.checked;
+  edit.faktorManuell = parseGewicht(el('k-faktor')?.value);
+  edit.bewegung = parseGewicht(el('k-bewegung')?.value);
+  edit.mahlzeiten = edit.mahlzeiten.map((m, i) => ({
+    name: (el('m-name-' + i)?.value || '').trim(),
+    kcal: parseGewicht(el('m-kcal-' + i)?.value),
+    menge: parseGewicht(el('m-men-' + i)?.value)
+  }));
+}
+
 function updateKalorien() {
   const box = document.getElementById('kalorien-ergebnis');
   if (!box || !kalorienKontext) return;
-  const { cat, gewicht } = kalorienKontext;
-  const inp = {
-    kastriert: document.getElementById('k-kastriert').checked,
-    freigaenger: document.getElementById('k-freigaenger').checked,
-    faktorManuell: parseGewicht(document.getElementById('k-faktor').value),
-    bewegung: parseGewicht(document.getElementById('k-bewegung').value) || 0,
-    futterkcal: parseGewicht(document.getElementById('k-futterkcal').value),
-    menge: parseGewicht(document.getElementById('k-menge').value)
-  };
-  box.innerHTML = kalorienErgebnisHtml(cat, gewicht, inp);
+  readKalorienForm();
+  box.innerHTML = kalorienErgebnisHtml(kalorienKontext.cat, kalorienKontext.gewicht, kalorienKontext.edit);
+}
+
+function addMahlzeit() {
+  if (!kalorienKontext) return;
+  readKalorienForm();
+  kalorienKontext.edit.mahlzeiten.push({ name: '', kcal: null, menge: null });
+  render();
+}
+
+function removeMahlzeit(i) {
+  if (!kalorienKontext || kalorienKontext.edit.mahlzeiten.length <= 1) return;
+  readKalorienForm();
+  kalorienKontext.edit.mahlzeiten.splice(i, 1);
+  render();
 }
 
 async function saveKalorien() {
   const cat = await dbGet('cats', state.catId);
-  if (!cat) return;
-  cat.kastriert = document.getElementById('k-kastriert').checked;
-  cat.freigaenger = document.getElementById('k-freigaenger').checked;
-  cat.faktorManuell = parseGewicht(document.getElementById('k-faktor').value);
-  cat.bewegungKcal = parseGewicht(document.getElementById('k-bewegung').value);
-  cat.kcalFutter = parseGewicht(document.getElementById('k-futterkcal').value);
-  cat.futterMenge = parseGewicht(document.getElementById('k-menge').value);
+  if (!cat || !kalorienKontext || !document.getElementById('k-kastriert')) return;
+  readKalorienForm();
+  const edit = kalorienKontext.edit;
+  cat.kastriert = edit.kastriert;
+  cat.freigaenger = edit.freigaenger;
+  cat.faktorManuell = edit.faktorManuell;
+  cat.bewegungKcal = edit.bewegung;
+  cat.mahlzeiten = edit.mahlzeiten.filter((m) => m.name || m.kcal != null || m.menge != null);
+  delete cat.kcalFutter;
+  delete cat.futterMenge;
   await dbPut('cats', cat);
   kalorienKontext.cat = cat;
   await infoBox('Kalorien-Einstellungen gespeichert.');
@@ -1149,13 +1214,9 @@ async function saveEntry(event) {
   if (typ === 'gewicht') entry.gewicht = gewicht;
   if (typ === 'atmung') entry.atmung = atmung;
   if (typ === 'herz') entry.herz = herz;
-  if (state.entryId) {
-    const old = await dbGet('entries', state.entryId);
-    if (old) entry.createdAt = old.createdAt;
-  }
-  const priorFiles = state.entryId
-    ? ((await dbGet('entries', state.entryId))?.anzahlDateien || 0)
-    : 0;
+  const old = state.entryId ? await dbGet('entries', state.entryId) : null;
+  if (old) entry.createdAt = old.createdAt;
+  const priorFiles = old?.anzahlDateien || 0;
   entry.anzahlDateien = Math.max(0, priorFiles - state.deleteFileIds.length + state.pendingFiles.length);
   await dbPut('entries', entry);
   for (const f of state.pendingFiles) {
@@ -1179,6 +1240,13 @@ async function saveEntry(event) {
     }
   }
   const nextDate = (typ === 'gewicht' || typ === 'termin' || typ === 'atmung' || typ === 'herz') ? '' : (document.getElementById('f-next').value || '');
+  if (old && old.catId !== catId) {
+    const stray = (await dbByIndex('reminders', 'catId', old.catId)).find((r) => r.entryId === entry.id);
+    if (stray) {
+      if (nextDate) { stray.catId = catId; await dbPut('reminders', stray); }
+      else await dbDel('reminders', stray.id);
+    }
+  }
   const linkedRem = (await dbByIndex('reminders', 'catId', catId)).find((r) => r.entryId === entry.id);
   if (nextDate) {
     const rem = linkedRem || { id: uuid(), catId, entryId: entry.id, createdAt: new Date().toISOString() };
@@ -1303,6 +1371,8 @@ async function deleteEntry(catId, entryId) {
   if (!await confirmBox('Diesen Eintrag wirklich löschen?', 'Löschen')) return;
   const files = await dbByIndex('files', 'entryId', entryId);
   for (const f of files) await dbDel('files', f.id);
+  const linked = (await dbByIndex('reminders', 'catId', catId)).find((r) => r.entryId === entryId);
+  if (linked) await dbDel('reminders', linked.id);
   await dbDel('entries', entryId);
   openCat(catId);
 }
@@ -1416,6 +1486,8 @@ async function deleteCat(catId) {
     for (const f of files) await dbDel('files', f.id);
     await dbDel('entries', e.id);
   }
+  const rems = await dbByIndex('reminders', 'catId', catId);
+  for (const r of rems) await dbDel('reminders', r.id);
   await dbDel('cats', catId);
   nav('cats');
 }
@@ -1429,7 +1501,7 @@ async function renderBackup() {
     try {
       const est = await navigator.storage.estimate();
       storage = `<p class="muted" style="margin:8px 0 0">Belegter Speicher: ca. ${fileSizeText(est.usage || 0)}</p>`;
-    } catch (e) { /* nicht verfügbar */ }
+    } catch (e) {}
   }
   return `
     <div class="card">
@@ -1678,15 +1750,46 @@ async function shareApp() {
     return;
   }
   if (navigator.clipboard && navigator.clipboard.writeText) {
-    await navigator.clipboard.writeText(url);
-    infoBox('App-Link kopiert: ' + url);
-    return;
+    try {
+      await navigator.clipboard.writeText(url);
+      infoBox('App-Link kopiert: ' + url);
+      return;
+    } catch (e) {}
   }
   infoBox('App-Link: ' + url);
 }
+async function migrateKalorien() {
+  const cats = await dbGetAll('cats');
+  for (const cat of cats) {
+    let changed = false;
+    if (cat.faktorManuell != null && isFinite(cat.faktorManuell) && cat.faktorManuell > 0 && cat.faktorManuell < 10) {
+      const gewichtEntry = (await dbByIndex('entries', 'catId', cat.id))
+        .filter((e) => e.typ === 'gewicht' && isFinite(e.gewicht) && e.gewicht > 0)
+        .sort((a, b) => cmpText(b.datum, a.datum))[0];
+      cat.faktorManuell = gewichtEntry
+        ? Math.round(70 * Math.pow(gewichtEntry.gewicht, 0.75) * cat.faktorManuell / Math.pow(gewichtEntry.gewicht, 0.67))
+        : null;
+      changed = true;
+    }
+    if (!Array.isArray(cat.mahlzeiten) && (cat.kcalFutter != null || cat.futterMenge != null)) {
+      cat.mahlzeiten = [{ name: '', kcal: cat.kcalFutter != null ? cat.kcalFutter : null, menge: cat.futterMenge != null ? cat.futterMenge : null }];
+      delete cat.kcalFutter;
+      delete cat.futterMenge;
+      changed = true;
+    }
+    if (changed) await dbPut('cats', cat);
+  }
+}
+
 async function main() {
-  db = await openDb();
-  await migrateReminders();
+  try {
+    db = await openDb();
+    await migrateReminders();
+    await migrateKalorien();
+  } catch (err) {
+    document.getElementById('app').innerHTML = `<div class="card" style="border-color:#fecaca"><strong>Datenbank nicht verfügbar:</strong> ${esc(err && err.message || err)}<br><span class="muted">Möglicherweise privater Browser-Modus oder voller Speicher. Bitte die App neu laden.</span></div>`;
+    return;
+  }
   await render();
 }
 main();
