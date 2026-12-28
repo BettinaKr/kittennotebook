@@ -179,7 +179,7 @@
 <script>
 'use strict';
 
-const APP_VERSION = '26';
+const APP_VERSION = '27';
 
 const TYPES = {
   impfung:    { label: 'Impfung',        icon: '💉', color: '#2563eb' },
@@ -187,6 +187,7 @@ const TYPES = {
   tierarzt:   { label: 'Tierarztbesuch', icon: '🩺', color: '#7c3aed' },
   termin:     { label: 'Termin',         icon: '📅', color: '#0ea5e9' },
   gewicht:    { label: 'Gewicht',        icon: '⚖️', color: '#059669' },
+  atmung:     { label: 'Atemfrequenz',   icon: '🌬️', color: '#0d9488' },
   sonstiges:  { label: 'Sonstiges',      icon: '📋', color: '#64748b' }
 };
 const DUE_TYPES = ['impfung', 'entwurmung', 'tierarzt', 'sonstiges'];
@@ -662,7 +663,7 @@ async function renderCatDetail() {
   }
   const weightEntries = entries.filter((e) => e.typ === 'gewicht').sort((a, b) => cmpText(a.datum, b.datum));
   const filter = state.timelineFilter || 'alle';
-  const others = entries.filter((e) => e.typ !== 'gewicht' && (filter === 'alle' || e.typ === filter));
+  const others = entries.filter((e) => e.typ !== 'gewicht' && e.typ !== 'atmung' && (filter === 'alle' || e.typ === filter));
 
   const counts = new Map();
   for (const e of entries) counts.set(e.typ, (counts.get(e.typ) || 0) + 1);
@@ -689,6 +690,20 @@ async function renderCatDetail() {
       </div>
     </div>`;
   }).join('') : `<div class="card empty">${filter === 'alle' ? 'Noch keine Einträge.' : 'Keine Einträge dieser Art.'}</div>`;
+
+  const atmungEntries = entries.filter((e) => e.typ === 'atmung').sort((a, b) => cmpText(b.datum, a.datum));
+
+  const atmungHtml = (filter === 'alle' || filter === 'atmung') ? `
+    <div class="section-title">Atemfrequenz im Tiefschlaf</div>
+    ${atmungEntries.length ? `
+      <div class="card weightlist">
+        ${atmungEntries.map((e) =>
+          `<div><span>${fmtDate(e.datum)}</span><strong style="${e.atmung > 30 ? 'color:var(--danger)' : ''}">${String(e.atmung).replace('.', ',')} /min</strong></div>`).join('')}
+      </div>
+      <p class="muted" style="margin:6px 2px 0;font-size:0.8rem">Normwert: bis zu 30 Atemzüge/Minute – höhere Werte werden rot angezeigt.</p>
+    ` : `<div class="card empty">Noch keine Atemfrequenz eingetragen.</div>`}
+    <button class="btn secondary" onclick="openEntryForm('${cat.id}', null, 'atmung')">🌬️ Atemfrequenz eintragen</button>
+  ` : '';
 
   const gewichtHtml = (filter === 'alle' || filter === 'gewicht') ? `
     <div class="section-title">Gewicht</div>
@@ -745,6 +760,7 @@ async function renderCatDetail() {
     <div class="filterrow">${filterChips}</div>
     ${timeline}
     ${gewichtHtml}
+    ${atmungHtml}
     ${reminderHtml}
     <div class="btnrow">
       <button class="btn secondary" style="margin-top:0" onclick="openCatForm('${cat.id}')">✏️ Bearbeiten</button>
@@ -779,6 +795,7 @@ async function renderEntryDetail() {
         </div>
       </div>
       <div class="row muted" style="margin-top:10px"><strong style="color:var(--text)">Datum:</strong> ${fmtDate(entry.datum)}</div>
+      ${entry.atmung != null ? `<div class="row muted" style="margin-top:6px"><strong style="color:${entry.atmung > 30 ? 'var(--danger)' : 'var(--text)'}">Atemfrequenz:</strong> ${String(entry.atmung).replace('.', ',')} /min${entry.atmung > 30 ? ' <span class="chip overdue">über Norm</span>' : ''}</div>` : ''}
       ${linkedRem ? `<div class="row" style="margin-top:6px"><strong>🛎️ Erinnerung:</strong> ${fmtDate(linkedRem.datum)} <span class="chip ${dueInfo(linkedRem.datum).cls}">${dueInfo(linkedRem.datum).text}</span> <button class="cal-mini" title="Erinnerung bearbeiten" onclick="openReminderForm('${entry.catId}','${linkedRem.id}')">✏️</button></div>` : ''}
       ${entry.notizen ? `<div class="row" style="margin-top:10px;white-space:pre-wrap">${esc(entry.notizen)}</div>` : ''}
       ${files.length ? `<div class="thumbs">${previews}</div>` : ''}
@@ -805,6 +822,7 @@ async function renderEntryForm() {
   const selCat = entry ? entry.catId : (state.catId || cats[0].id);
   const typ = entry ? entry.typ : (state.entryPresetType || 'impfung');
   const isWeight = typ === 'gewicht';
+  const isAtmung = typ === 'atmung';
   state.savedFiles = entry ? await dbByIndex('files', 'entryId', entry.id) : [];
   const linkedRem = entry ? (await dbByIndex('reminders', 'catId', entry.catId)).find((r) => r.entryId === entry.id) : null;
 
@@ -842,10 +860,15 @@ async function renderEntryForm() {
       <label for="f-gewicht">Gewicht (kg)</label>
       <input id="f-gewicht" type="number" inputmode="decimal" min="0" step="0.01" placeholder="z. B. 4,2" value="${entry && entry.gewicht != null ? entry.gewicht : ''}">
     </div>
-    <div class="field" id="row-gewicht-opt" style="display:${isWeight ? 'none' : ''}">
+    <div class="field" id="row-gewicht-opt" style="display:${isWeight || isAtmung ? 'none' : ''}">
       <label for="f-gewicht-opt">Gewicht bei diesem Termin (optional)</label>
       <input id="f-gewicht-opt" type="number" inputmode="decimal" min="0" step="0.01" placeholder="z. B. 4,2">
       <div class="hint">Wird automatisch als Gewichtseintrag mit demselben Datum gespeichert – existiert dort schon ein Wert für den Tag, wird er aktualisiert.</div>
+    </div>
+    <div class="field" id="row-atmung" style="display:${isAtmung ? '' : 'none'}">
+      <label for="f-atmung">Atemfrequenz im Tiefschlaf (Atemzüge/Minute)</label>
+      <input id="f-atmung" type="number" inputmode="numeric" min="0" step="1" placeholder="z. B. 24" value="${entry && entry.atmung != null ? entry.atmung : ''}">
+      <div class="hint">Normwert: bis zu 30 Atemzüge/Minute – höhere Werte werden im Tier-Profil rot markiert.</div>
     </div>
     <div class="field">
       <label for="f-notizen">Notizen <span class="muted">(optional)</span></label>
@@ -866,9 +889,11 @@ function onTypeChange() {
   if (!el) return;
   const isWeight = el.value === 'gewicht';
   const isTermin = el.value === 'termin';
-  document.getElementById('row-next').style.display = isWeight || isTermin ? 'none' : '';
+  const isAtmung = el.value === 'atmung';
+  document.getElementById('row-next').style.display = isWeight || isTermin || isAtmung ? 'none' : '';
   document.getElementById('row-gewicht').style.display = isWeight ? '' : 'none';
-  document.getElementById('row-gewicht-opt').style.display = isWeight ? 'none' : '';
+  document.getElementById('row-gewicht-opt').style.display = isWeight || isAtmung ? 'none' : '';
+  document.getElementById('row-atmung').style.display = isAtmung ? '' : 'none';
   document.getElementById('row-titel').style.display = isWeight ? 'none' : '';
   document.getElementById('datum-hint').style.display = isTermin ? '' : 'none';
 }
@@ -911,8 +936,13 @@ async function saveEntry(event) {
     gewicht = parseGewicht(document.getElementById('f-gewicht').value);
     if (gewicht === null) { infoBox('Bitte ein gültiges Gewicht in kg angeben.'); return; }
   }
+  let atmung = null;
+  if (typ === 'atmung') {
+    atmung = parseGewicht(document.getElementById('f-atmung').value);
+    if (atmung === null) { infoBox('Bitte eine gültige Atemfrequenz in Atemzügen/Minute angeben.'); return; }
+  }
   let terminGewicht = null;
-  if (typ !== 'gewicht') {
+  if (typ !== 'gewicht' && typ !== 'atmung') {
     const rawW = document.getElementById('f-gewicht-opt').value;
     if (String(rawW || '').trim()) {
       terminGewicht = parseGewicht(rawW);
@@ -930,6 +960,7 @@ async function saveEntry(event) {
     createdAt: new Date().toISOString()
   };
   if (typ === 'gewicht') entry.gewicht = gewicht;
+  if (typ === 'atmung') entry.atmung = atmung;
   if (state.entryId) {
     const old = await dbGet('entries', state.entryId);
     if (old) entry.createdAt = old.createdAt;
@@ -959,7 +990,7 @@ async function saveEntry(event) {
       });
     }
   }
-  const nextDate = (typ === 'gewicht' || typ === 'termin') ? '' : (document.getElementById('f-next').value || '');
+  const nextDate = (typ === 'gewicht' || typ === 'termin' || typ === 'atmung') ? '' : (document.getElementById('f-next').value || '');
   const linkedRem = (await dbByIndex('reminders', 'catId', catId)).find((r) => r.entryId === entry.id);
   if (nextDate) {
     const rem = linkedRem || { id: uuid(), catId, entryId: entry.id, createdAt: new Date().toISOString() };
