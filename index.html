@@ -179,7 +179,7 @@
 <script>
 'use strict';
 
-const APP_VERSION = '30';
+const APP_VERSION = '31';
 
 const TYPES = {
   impfung:    { label: 'Impfung',        icon: '💉', color: '#2563eb' },
@@ -214,6 +214,7 @@ const state = {
   entryPresetType: null,
   entryPresetTitel: null,
   convertReminderId: null,
+  reminderId: null,
   timelineFilter: 'alle',
   returnTo: null,
   pendingFiles: [],
@@ -272,7 +273,7 @@ function kalorienFaktor(alterJ, kastriert, freigaenger) {
   if (freigaenger) f += 0.2;
   return Math.round(f * 100) / 100;
 }
-function letzteGewichte(cats, entries) {
+function letzteGewichte(entries) {
   const map = new Map();
   for (const e of entries) {
     if (e.typ !== 'gewicht' || !isFinite(e.gewicht) || e.gewicht <= 0) continue;
@@ -282,7 +283,7 @@ function letzteGewichte(cats, entries) {
   return map;
 }
 function kalorienProKatze(cats, entries) {
-  const gew = letzteGewichte(cats, entries);
+  const gew = letzteGewichte(entries);
   const map = new Map();
   for (const c of cats) {
     const w = gew.get(c.id);
@@ -526,20 +527,21 @@ function updateKalorien() {
   const box = document.getElementById('kalorien-ergebnis');
   if (!box || !kalorienKontext) return;
   const { cat, gewicht } = kalorienKontext;
+  const el = (id) => document.getElementById(id);
   const inp = {
-    kastriert: document.getElementById('k-kastriert').checked,
-    freigaenger: document.getElementById('k-freigaenger').checked,
-    faktorManuell: parseGewicht(document.getElementById('k-faktor').value),
-    bewegung: parseGewicht(document.getElementById('k-bewegung').value) || 0,
-    futterkcal: parseGewicht(document.getElementById('k-futterkcal').value),
-    menge: parseGewicht(document.getElementById('k-menge').value)
+    kastriert: !!el('k-kastriert')?.checked,
+    freigaenger: !!el('k-freigaenger')?.checked,
+    faktorManuell: parseGewicht(el('k-faktor')?.value),
+    bewegung: parseGewicht(el('k-bewegung')?.value) || 0,
+    futterkcal: parseGewicht(el('k-futterkcal')?.value),
+    menge: parseGewicht(el('k-menge')?.value)
   };
   box.innerHTML = kalorienErgebnisHtml(cat, gewicht, inp);
 }
 
 async function saveKalorien() {
   const cat = await dbGet('cats', state.catId);
-  if (!cat) return;
+  if (!cat || !document.getElementById('k-kastriert')) return;
   cat.kastriert = document.getElementById('k-kastriert').checked;
   cat.freigaenger = document.getElementById('k-freigaenger').checked;
   cat.faktorManuell = parseGewicht(document.getElementById('k-faktor').value);
@@ -1149,13 +1151,9 @@ async function saveEntry(event) {
   if (typ === 'gewicht') entry.gewicht = gewicht;
   if (typ === 'atmung') entry.atmung = atmung;
   if (typ === 'herz') entry.herz = herz;
-  if (state.entryId) {
-    const old = await dbGet('entries', state.entryId);
-    if (old) entry.createdAt = old.createdAt;
-  }
-  const priorFiles = state.entryId
-    ? ((await dbGet('entries', state.entryId))?.anzahlDateien || 0)
-    : 0;
+  const old = state.entryId ? await dbGet('entries', state.entryId) : null;
+  if (old) entry.createdAt = old.createdAt;
+  const priorFiles = old?.anzahlDateien || 0;
   entry.anzahlDateien = Math.max(0, priorFiles - state.deleteFileIds.length + state.pendingFiles.length);
   await dbPut('entries', entry);
   for (const f of state.pendingFiles) {
@@ -1179,6 +1177,13 @@ async function saveEntry(event) {
     }
   }
   const nextDate = (typ === 'gewicht' || typ === 'termin' || typ === 'atmung' || typ === 'herz') ? '' : (document.getElementById('f-next').value || '');
+  if (old && old.catId !== catId) {
+    const stray = (await dbByIndex('reminders', 'catId', old.catId)).find((r) => r.entryId === entry.id);
+    if (stray) {
+      if (nextDate) { stray.catId = catId; await dbPut('reminders', stray); }
+      else await dbDel('reminders', stray.id);
+    }
+  }
   const linkedRem = (await dbByIndex('reminders', 'catId', catId)).find((r) => r.entryId === entry.id);
   if (nextDate) {
     const rem = linkedRem || { id: uuid(), catId, entryId: entry.id, createdAt: new Date().toISOString() };
@@ -1303,6 +1308,8 @@ async function deleteEntry(catId, entryId) {
   if (!await confirmBox('Diesen Eintrag wirklich löschen?', 'Löschen')) return;
   const files = await dbByIndex('files', 'entryId', entryId);
   for (const f of files) await dbDel('files', f.id);
+  const linked = (await dbByIndex('reminders', 'catId', catId)).find((r) => r.entryId === entryId);
+  if (linked) await dbDel('reminders', linked.id);
   await dbDel('entries', entryId);
   openCat(catId);
 }
@@ -1416,6 +1423,8 @@ async function deleteCat(catId) {
     for (const f of files) await dbDel('files', f.id);
     await dbDel('entries', e.id);
   }
+  const rems = await dbByIndex('reminders', 'catId', catId);
+  for (const r of rems) await dbDel('reminders', r.id);
   await dbDel('cats', catId);
   nav('cats');
 }
@@ -1429,7 +1438,7 @@ async function renderBackup() {
     try {
       const est = await navigator.storage.estimate();
       storage = `<p class="muted" style="margin:8px 0 0">Belegter Speicher: ca. ${fileSizeText(est.usage || 0)}</p>`;
-    } catch (e) { /* nicht verfügbar */ }
+    } catch (e) {}
   }
   return `
     <div class="card">
@@ -1678,15 +1687,22 @@ async function shareApp() {
     return;
   }
   if (navigator.clipboard && navigator.clipboard.writeText) {
-    await navigator.clipboard.writeText(url);
-    infoBox('App-Link kopiert: ' + url);
-    return;
+    try {
+      await navigator.clipboard.writeText(url);
+      infoBox('App-Link kopiert: ' + url);
+      return;
+    } catch (e) {}
   }
   infoBox('App-Link: ' + url);
 }
 async function main() {
-  db = await openDb();
-  await migrateReminders();
+  try {
+    db = await openDb();
+    await migrateReminders();
+  } catch (err) {
+    document.getElementById('app').innerHTML = `<div class="card" style="border-color:#fecaca"><strong>Datenbank nicht verfügbar:</strong> ${esc(err && err.message || err)}<br><span class="muted">Möglicherweise privater Browser-Modus oder voller Speicher. Bitte die App neu laden.</span></div>`;
+    return;
+  }
   await render();
 }
 main();
