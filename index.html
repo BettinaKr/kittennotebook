@@ -179,7 +179,7 @@
 <script>
 'use strict';
 
-const APP_VERSION = '28';
+const APP_VERSION = '29';
 
 const TYPES = {
   impfung:    { label: 'Impfung',        icon: '💉', color: '#2563eb' },
@@ -188,6 +188,7 @@ const TYPES = {
   termin:     { label: 'Termin',         icon: '📅', color: '#0ea5e9' },
   gewicht:    { label: 'Gewicht',        icon: '⚖️', color: '#059669' },
   atmung:     { label: 'Atemfrequenz',   icon: '🌬️', color: '#0d9488' },
+  herz:       { label: 'Herzfrequenz',   icon: '❤️', color: '#dc2626' },
   sonstiges:  { label: 'Sonstiges',      icon: '📋', color: '#64748b' }
 };
 const DUE_TYPES = ['impfung', 'entwurmung', 'tierarzt', 'sonstiges'];
@@ -243,6 +244,11 @@ function parseDate(s) {
 }
 function cmpText(a, b) {
   return String(a || '').localeCompare(String(b || ''));
+}
+const HERZ_NORM_MIN = 140;
+const HERZ_NORM_MAX = 220;
+function herzNorm(v) {
+  return v >= HERZ_NORM_MIN && v <= HERZ_NORM_MAX;
 }
 function isValidDate(s) {
   const d = parseDate(s);
@@ -663,7 +669,7 @@ async function renderCatDetail() {
   }
   const weightEntries = entries.filter((e) => e.typ === 'gewicht').sort((a, b) => cmpText(a.datum, b.datum));
   const filter = state.timelineFilter || 'alle';
-  const others = entries.filter((e) => e.typ !== 'gewicht' && e.typ !== 'atmung' && (filter === 'alle' || e.typ === filter));
+  const others = entries.filter((e) => e.typ !== 'gewicht' && e.typ !== 'atmung' && e.typ !== 'herz' && (filter === 'alle' || e.typ === filter));
 
   const counts = new Map();
   for (const e of entries) counts.set(e.typ, (counts.get(e.typ) || 0) + 1);
@@ -703,6 +709,20 @@ async function renderCatDetail() {
       <p class="muted" style="margin:6px 2px 0;font-size:0.8rem">Normwert: bis zu 30 Atemzüge/Minute – höhere Werte werden rot angezeigt.</p>
     ` : `<div class="card empty">Noch keine Atemfrequenz eingetragen.</div>`}
     <button class="btn secondary" onclick="openEntryForm('${cat.id}', null, 'atmung')">🌬️ Atemfrequenz eintragen</button>
+  ` : '';
+
+  const herzEntries = entries.filter((e) => e.typ === 'herz').sort((a, b) => cmpText(b.datum, a.datum));
+
+  const herzHtml = (filter === 'alle' || filter === 'herz') ? `
+    <div class="section-title">Herzfrequenz in Ruhe</div>
+    ${herzEntries.length ? `
+      <div class="card weightlist">
+        ${herzEntries.map((e) =>
+          `<div style="cursor:pointer" onclick="openEntryDetail('${cat.id}','${e.id}')"><span>${fmtDate(e.datum)}</span><strong style="${herzNorm(e.herz) ? '' : 'color:var(--warn)'}">${String(e.herz).replace('.', ',')} /min</strong></div>`).join('')}
+      </div>
+      <p class="muted" style="margin:6px 2px 0;font-size:0.8rem">Normbereich: 140–220 Schläge/Minute – abweichende Werte werden gelb angezeigt.</p>
+    ` : `<div class="card empty">Noch keine Herzfrequenz eingetragen.</div>`}
+    <button class="btn secondary" onclick="openEntryForm('${cat.id}', null, 'herz')">❤️ Herzfrequenz eintragen</button>
   ` : '';
 
   const gewichtHtml = (filter === 'alle' || filter === 'gewicht') ? `
@@ -761,6 +781,7 @@ async function renderCatDetail() {
     ${timeline}
     ${gewichtHtml}
     ${atmungHtml}
+    ${herzHtml}
     ${reminderHtml}
     <div class="btnrow">
       <button class="btn secondary" style="margin-top:0" onclick="openCatForm('${cat.id}')">✏️ Bearbeiten</button>
@@ -796,6 +817,7 @@ async function renderEntryDetail() {
       </div>
       <div class="row muted" style="margin-top:10px"><strong style="color:var(--text)">Datum:</strong> ${fmtDate(entry.datum)}</div>
       ${entry.atmung != null ? `<div class="row muted" style="margin-top:6px"><strong style="color:${entry.atmung > 30 ? 'var(--danger)' : 'var(--text)'}">Atemfrequenz:</strong> ${String(entry.atmung).replace('.', ',')} /min${entry.atmung > 30 ? ' <span class="chip overdue">über Norm</span>' : ''}</div>` : ''}
+      ${entry.herz != null ? `<div class="row muted" style="margin-top:6px"><strong style="color:${herzNorm(entry.herz) ? 'var(--text)' : 'var(--warn)'}">Herzfrequenz:</strong> ${String(entry.herz).replace('.', ',')} /min${herzNorm(entry.herz) ? '' : ' <span class="chip soon">außerhalb Normbereich</span>'}</div>` : ''}
       ${entry.gewicht != null ? `<div class="row muted" style="margin-top:6px"><strong style="color:var(--text)">Gewicht:</strong> ${String(entry.gewicht).replace('.', ',')} kg</div>` : ''}
       ${linkedRem ? `<div class="row" style="margin-top:6px"><strong>🛎️ Erinnerung:</strong> ${fmtDate(linkedRem.datum)} <span class="chip ${dueInfo(linkedRem.datum).cls}">${dueInfo(linkedRem.datum).text}</span> <button class="cal-mini" title="Erinnerung bearbeiten" onclick="openReminderForm('${entry.catId}','${linkedRem.id}')">✏️</button></div>` : ''}
       ${entry.notizen ? `<div class="row" style="margin-top:10px;white-space:pre-wrap">${esc(entry.notizen)}</div>` : ''}
@@ -824,6 +846,7 @@ async function renderEntryForm() {
   const typ = entry ? entry.typ : (state.entryPresetType || 'impfung');
   const isWeight = typ === 'gewicht';
   const isAtmung = typ === 'atmung';
+  const isHerz = typ === 'herz';
   state.savedFiles = entry ? await dbByIndex('files', 'entryId', entry.id) : [];
   const linkedRem = entry ? (await dbByIndex('reminders', 'catId', entry.catId)).find((r) => r.entryId === entry.id) : null;
 
@@ -866,6 +889,11 @@ async function renderEntryForm() {
       <input id="f-gewicht-opt" type="number" inputmode="decimal" min="0" step="0.01" placeholder="z. B. 4,2">
       <div class="hint">Wird automatisch als Gewichtseintrag mit demselben Datum gespeichert – existiert dort schon ein Wert für den Tag, wird er aktualisiert.</div>
     </div>
+    <div class="field" id="row-herz" style="display:${isHerz ? '' : 'none'}">
+      <label for="f-herz">Herzfrequenz in Ruhe (Schläge/Minute)</label>
+      <input id="f-herz" type="number" inputmode="numeric" min="0" step="1" placeholder="z. B. 160" value="${entry && entry.herz != null ? entry.herz : ''}">
+      <div class="hint">Normbereich: 140–220 Schläge/Minute – abweichende Werte werden im Tier-Profil gelb markiert.</div>
+    </div>
     <div class="field" id="row-atmung" style="display:${isAtmung ? '' : 'none'}">
       <label for="f-atmung">Atemfrequenz im Tiefschlaf (Atemzüge/Minute)</label>
       <input id="f-atmung" type="number" inputmode="numeric" min="0" step="1" placeholder="z. B. 24" value="${entry && entry.atmung != null ? entry.atmung : ''}">
@@ -891,9 +919,11 @@ function onTypeChange() {
   const isWeight = el.value === 'gewicht';
   const isTermin = el.value === 'termin';
   const isAtmung = el.value === 'atmung';
-  document.getElementById('row-next').style.display = isWeight || isTermin || isAtmung ? 'none' : '';
+  const isHerz = el.value === 'herz';
+  document.getElementById('row-next').style.display = isWeight || isTermin || isAtmung || isHerz ? 'none' : '';
   document.getElementById('row-gewicht').style.display = isWeight ? '' : 'none';
-  document.getElementById('row-gewicht-opt').style.display = isWeight || isAtmung ? 'none' : '';
+  document.getElementById('row-gewicht-opt').style.display = isWeight || isAtmung || isHerz ? 'none' : '';
+  document.getElementById('row-herz').style.display = isHerz ? '' : 'none';
   document.getElementById('row-atmung').style.display = isAtmung ? '' : 'none';
   document.getElementById('row-titel').style.display = isWeight ? 'none' : '';
   document.getElementById('datum-hint').style.display = isTermin ? '' : 'none';
@@ -942,8 +972,13 @@ async function saveEntry(event) {
     atmung = parseGewicht(document.getElementById('f-atmung').value);
     if (atmung === null) { infoBox('Bitte eine gültige Atemfrequenz in Atemzügen/Minute angeben.'); return; }
   }
+  let herz = null;
+  if (typ === 'herz') {
+    herz = parseGewicht(document.getElementById('f-herz').value);
+    if (herz === null) { infoBox('Bitte eine gültige Herzfrequenz in Schlägen/Minute angeben.'); return; }
+  }
   let terminGewicht = null;
-  if (typ !== 'gewicht' && typ !== 'atmung') {
+  if (typ !== 'gewicht' && typ !== 'atmung' && typ !== 'herz') {
     const rawW = document.getElementById('f-gewicht-opt').value;
     if (String(rawW || '').trim()) {
       terminGewicht = parseGewicht(rawW);
@@ -962,6 +997,7 @@ async function saveEntry(event) {
   };
   if (typ === 'gewicht') entry.gewicht = gewicht;
   if (typ === 'atmung') entry.atmung = atmung;
+  if (typ === 'herz') entry.herz = herz;
   if (state.entryId) {
     const old = await dbGet('entries', state.entryId);
     if (old) entry.createdAt = old.createdAt;
@@ -991,7 +1027,7 @@ async function saveEntry(event) {
       });
     }
   }
-  const nextDate = (typ === 'gewicht' || typ === 'termin' || typ === 'atmung') ? '' : (document.getElementById('f-next').value || '');
+  const nextDate = (typ === 'gewicht' || typ === 'termin' || typ === 'atmung' || typ === 'herz') ? '' : (document.getElementById('f-next').value || '');
   const linkedRem = (await dbByIndex('reminders', 'catId', catId)).find((r) => r.entryId === entry.id);
   if (nextDate) {
     const rem = linkedRem || { id: uuid(), catId, entryId: entry.id, createdAt: new Date().toISOString() };
