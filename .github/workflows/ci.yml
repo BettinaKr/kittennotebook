@@ -1,0 +1,30 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: App-Skript Syntaxprüfung
+        run: |
+          sed -n '/<script>/,/<\/script>/p' index.html | sed '1d;$d' > /tmp/app.js
+          node --check /tmp/app.js
+      - name: Keine alert/confirm-Aufrufe
+        run: |
+          if grep -n "alert(\|confirm(" index.html; then
+            echo "alert()/confirm() sind verboten – infoBox/confirmBox verwenden."
+            exit 1
+          fi
+      - name: App-Version und Service-Worker-Cache synchron
+        run: |
+          V=$(sed -n "s/^const APP_VERSION = '\(.*\)';$/\1/p" index.html)
+          C=$(sed -n "s/^const CACHE = 'kittennotebook-v\(.*\)';$/\1/p" sw.js)
+          echo "APP_VERSION=$V CACHE=$C"
+          test -n "$V" && test -n "$C" && test "$V" = "$C"
