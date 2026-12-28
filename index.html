@@ -179,7 +179,7 @@
 <script>
 'use strict';
 
-const APP_VERSION = '27';
+const APP_VERSION = '28';
 
 const TYPES = {
   impfung:    { label: 'Impfung',        icon: '💉', color: '#2563eb' },
@@ -698,7 +698,7 @@ async function renderCatDetail() {
     ${atmungEntries.length ? `
       <div class="card weightlist">
         ${atmungEntries.map((e) =>
-          `<div><span>${fmtDate(e.datum)}</span><strong style="${e.atmung > 30 ? 'color:var(--danger)' : ''}">${String(e.atmung).replace('.', ',')} /min</strong></div>`).join('')}
+          `<div style="cursor:pointer" onclick="openEntryDetail('${cat.id}','${e.id}')"><span>${fmtDate(e.datum)}</span><strong style="${e.atmung > 30 ? 'color:var(--danger)' : ''}">${String(e.atmung).replace('.', ',')} /min</strong></div>`).join('')}
       </div>
       <p class="muted" style="margin:6px 2px 0;font-size:0.8rem">Normwert: bis zu 30 Atemzüge/Minute – höhere Werte werden rot angezeigt.</p>
     ` : `<div class="card empty">Noch keine Atemfrequenz eingetragen.</div>`}
@@ -711,7 +711,7 @@ async function renderCatDetail() {
       <div class="chartwrap">${weightChart(weightEntries)}</div>
       <div class="card weightlist">
         ${weightEntries.slice().reverse().map((e) =>
-          `<div><span>${fmtDate(e.datum)}</span><strong>${String(e.gewicht).replace('.', ',')} kg</strong></div>`).join('')}
+          `<div style="cursor:pointer" onclick="openEntryDetail('${cat.id}','${e.id}')"><span>${fmtDate(e.datum)}</span><strong>${String(e.gewicht).replace('.', ',')} kg</strong></div>`).join('')}
       </div>
     ` : `<div class="card empty">Noch kein Gewicht eingetragen.</div>`}
     <button class="btn secondary" onclick="openEntryForm('${cat.id}', null, 'gewicht')">⚖️ Gewicht eintragen</button>
@@ -796,6 +796,7 @@ async function renderEntryDetail() {
       </div>
       <div class="row muted" style="margin-top:10px"><strong style="color:var(--text)">Datum:</strong> ${fmtDate(entry.datum)}</div>
       ${entry.atmung != null ? `<div class="row muted" style="margin-top:6px"><strong style="color:${entry.atmung > 30 ? 'var(--danger)' : 'var(--text)'}">Atemfrequenz:</strong> ${String(entry.atmung).replace('.', ',')} /min${entry.atmung > 30 ? ' <span class="chip overdue">über Norm</span>' : ''}</div>` : ''}
+      ${entry.gewicht != null ? `<div class="row muted" style="margin-top:6px"><strong style="color:var(--text)">Gewicht:</strong> ${String(entry.gewicht).replace('.', ',')} kg</div>` : ''}
       ${linkedRem ? `<div class="row" style="margin-top:6px"><strong>🛎️ Erinnerung:</strong> ${fmtDate(linkedRem.datum)} <span class="chip ${dueInfo(linkedRem.datum).cls}">${dueInfo(linkedRem.datum).text}</span> <button class="cal-mini" title="Erinnerung bearbeiten" onclick="openReminderForm('${entry.catId}','${linkedRem.id}')">✏️</button></div>` : ''}
       ${entry.notizen ? `<div class="row" style="margin-top:10px;white-space:pre-wrap">${esc(entry.notizen)}</div>` : ''}
       ${files.length ? `<div class="thumbs">${previews}</div>` : ''}
